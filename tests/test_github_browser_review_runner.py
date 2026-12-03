@@ -82,6 +82,55 @@ await assert.rejects(
 '''
     )
 
+def test_gpt_5_6_model_alias_is_normalized_before_cli_and_batch_validation():
+    run_node_assertion(
+        f'''
+import assert from "node:assert/strict";
+import {{ mkdtemp, rm, writeFile }} from "node:fs/promises";
+import {{ tmpdir }} from "node:os";
+import {{ join }} from "node:path";
+import {{ normalizeModel }} from {(ROOT / "src/general_os/assets/skills/github-browser-reviews/scripts/select-review-model.mjs").as_uri()!r};
+import {{ parseArguments, readBatchReviews, validateReviewBatch }} from {CLI_RUNNER.as_uri()!r};
+
+const canonical = "GPT-5.6-Sol";
+assert.equal(normalizeModel("GPT-5.6"), canonical);
+assert.equal(normalizeModel("GPT-6.2"), "GPT-6.2");
+
+const sha = "0123456789abcdef0123456789abcdef01234567";
+const reviewUrl = `https://github.com/owner/repo/blob/${{sha}}/file.md`;
+const options = parseArguments([
+  "--cdp-endpoint", "http://127.0.0.1:9222",
+  "--model", "GPT-5.6",
+  "--effort", "High",
+  "--prompt-file", "review.txt",
+  "--repository", "owner/repo",
+  "--commit-sha", sha,
+  "--review-url", reviewUrl,
+]);
+assert.equal(options.model, canonical);
+
+const batchReview = {{
+  model: "GPT-5.6",
+  effort: "High",
+  repository: "owner/repo",
+  commit_sha: sha,
+  review_urls: [reviewUrl],
+  existing_conversation_url: "https://chatgpt.com/c/existing-review",
+}};
+assert.equal(validateReviewBatch([batchReview], {{ projectKey: "owner-repo" }})[0].model, canonical);
+
+const root = await mkdtemp(join(tmpdir(), "openspec-model-alias-"));
+try {{
+  const manifestPath = join(root, "batch.json");
+  await writeFile(manifestPath, JSON.stringify({{ reviews: [batchReview] }}));
+  assert.equal((await readBatchReviews(manifestPath))[0].model, canonical);
+}} finally {{
+  await rm(root, {{ recursive: true, force: true }});
+}}
+'''
+    )
+
+
 def test_model_selection_distinguishes_missing_from_visible_unavailable_option():
     run_node_assertion(
         f'''

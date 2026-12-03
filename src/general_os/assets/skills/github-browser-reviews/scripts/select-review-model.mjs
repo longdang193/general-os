@@ -1,11 +1,16 @@
 const SUPPORTED_MODELS = new Set(["GPT-5.6-Sol", "GPT-6", "GPT-6.2"]);
 const SUPPORTED_EFFORTS = new Set(["Instant", "Medium", "High"]);
+const MODEL_ALIASES = new Map([["GPT-5.6", "GPT-5.6-Sol"]]);
 const MODEL_LABELS = { "GPT-5.6-Sol": ["GPT-5.6", "GPT-5.6 Sol"], "GPT-6": ["GPT-6"], "GPT-6.2": ["GPT-6.2"] };
 const EFFORT_ORDER = ["Instant", "Medium", "High"];
 export const UI_ACTION_TIMEOUT_MS = 5000;
 export const MENU_TRANSITION_TIMEOUT_MS = 5000;
 export const MODEL_MENU_TIMEOUT_MS = 10000;
 export const MODEL_MENU_INTERACTION_TIMEOUT_MS = UI_ACTION_TIMEOUT_MS;
+
+export function normalizeModel(model) {
+  return MODEL_ALIASES.get(model) || model;
+}
 
 function assertSupported(value, supported, label) {
   if (!supported.has(value)) {
@@ -83,6 +88,7 @@ export async function openModelList(menu, { model } = {}) {
 }
 
 export async function findModelOption(menu, model) {
+  model = normalizeModel(model);
   const options = menu.locator('[role="menuitemradio"]:visible');
   const expectedLabels = MODEL_LABELS[model];
   const expectedLabel = expectedLabels[0];
@@ -213,7 +219,8 @@ async function verifySelection(menu, model, effort) {
  * Playwright Page. This helper never launches a browser, reads hidden state,
  * retries indefinitely, or submits a review request.
  */
-export async function selectReviewModel(page, { model, effort }) {
+export async function selectReviewModel(page, { model: requestedModel, effort }) {
+  const model = normalizeModel(requestedModel);
   assertSupported(model, SUPPORTED_MODELS, "model");
   assertSupported(effort, SUPPORTED_EFFORTS, "effort");
 

@@ -28,6 +28,7 @@ import {
 import {
   SUPPORTED_EFFORTS,
   SUPPORTED_MODELS,
+  normalizeModel,
 } from "./select-review-model.mjs";
 
 const DEFAULT_CONTEXT_INDEX = 0;
@@ -58,7 +59,7 @@ const VALUE_ARGUMENTS = new Set([
   "--mode",
   "--user-data-dir",
 ]);
-const USAGE = "Usage: node run-review-prompt-cli.mjs (--launch-cdp --user-data-dir <path> --project-key <owner-repository> | --user-data-dir <path> --project-key <owner-repository> | --cdp-endpoint <url>) (--model <GPT-5.6-Sol|GPT-6|GPT-6.2> --effort <Instant|Medium|High> --prompt-file <path> --repository <owner/repository> --commit-sha <sha> --review-url <url>... [--existing-conversation-url <url>] | --prompt-file <path> --repository <owner/repository> --commit-sha <sha> --review-url <url>... --existing-conversation-url <url>) | --batch-file <path>) [--mode <sequential|parallel>] [--cdp-port <port>] [--output-dir <path>] [--context-index <number>] [--reopen-interval <seconds>]";
+const USAGE = "Usage: node run-review-prompt-cli.mjs (--launch-cdp --user-data-dir <path> --project-key <owner-repository> | --user-data-dir <path> --project-key <owner-repository> | --cdp-endpoint <url>) (--model <GPT-5.6|GPT-5.6-Sol|GPT-6|GPT-6.2> --effort <Instant|Medium|High> --prompt-file <path> --repository <owner/repository> --commit-sha <sha> --review-url <url>... [--existing-conversation-url <url>] | --prompt-file <path> --repository <owner/repository> --commit-sha <sha> --review-url <url>... --existing-conversation-url <url>) | --batch-file <path>) [--mode <sequential|parallel>] [--cdp-port <port>] [--output-dir <path>] [--context-index <number>] [--reopen-interval <seconds>]";
 const FLAG_ARGUMENTS = new Set(["--launch-cdp"]);
 const FULL_SHA_PATTERN = /^[0-9a-f]{40}$/i;
 const GITHUB_BLOB_URL_PATTERN = /https:\/\/github\.com\/[^\s<>"']+/gi;
@@ -95,7 +96,7 @@ export function parseArguments(argv) {
   const cdpPortValue = argumentsByName.get("--cdp-port");
   const commitSha = argumentsByName.get("--commit-sha");
   const userDataDir = argumentsByName.get("--user-data-dir");
-  const model = argumentsByName.get("--model");
+  const model = normalizeModel(argumentsByName.get("--model"));
   const effort = argumentsByName.get("--effort");
   const promptFile = argumentsByName.get("--prompt-file");
   const projectKey = argumentsByName.get("--project-key");
@@ -467,13 +468,14 @@ export async function readBatchReviews(batchFile) {
       throw new Error(`Batch review ${index + 1} must be an object`);
     }
     const existingConversationUrl = resolveExistingConversationUrl(review, index);
-    if (review.model !== undefined && review.model !== null && !SUPPORTED_MODELS.has(review.model)) {
+    const model = normalizeModel(review.model);
+    if (model !== undefined && model !== null && !SUPPORTED_MODELS.has(model)) {
       throw new Error(`Batch review ${index + 1} has unsupported model: ${review.model}`);
     }
     if (review.effort !== undefined && review.effort !== null && !SUPPORTED_EFFORTS.has(review.effort)) {
       throw new Error(`Batch review ${index + 1} has unsupported effort: ${review.effort}`);
     }
-    if (!existingConversationUrl && !SUPPORTED_MODELS.has(review.model)) {
+    if (!existingConversationUrl && !SUPPORTED_MODELS.has(model)) {
       throw new Error(`Batch review ${index + 1} must provide a supported model`);
     }
     if (!existingConversationUrl && !SUPPORTED_EFFORTS.has(review.effort)) {
@@ -506,7 +508,7 @@ export async function readBatchReviews(batchFile) {
 
     return {
       effort: review.effort,
-      model: review.model,
+      model,
       prompt,
       promptFile,
       repository: provenance.repository,
@@ -551,13 +553,14 @@ export function validateReviewBatch(reviews, { projectKey, repository } = {}) {
   return reviews.map((review, index) => {
     if (!review || typeof review !== "object") throw new Error(`Review ${index + 1} must be an object`);
     const existingConversationUrl = resolveExistingConversationUrl(review, index);
-    if (review.model !== undefined && review.model !== null && !SUPPORTED_MODELS.has(review.model)) {
+    const model = normalizeModel(review.model);
+    if (model !== undefined && model !== null && !SUPPORTED_MODELS.has(model)) {
       throw new Error(`Review ${index + 1} has unsupported model: ${review.model}`);
     }
     if (review.effort !== undefined && review.effort !== null && !SUPPORTED_EFFORTS.has(review.effort)) {
       throw new Error(`Review ${index + 1} has unsupported effort: ${review.effort}`);
     }
-    if (!existingConversationUrl && !SUPPORTED_MODELS.has(review.model)) {
+    if (!existingConversationUrl && !SUPPORTED_MODELS.has(model)) {
       throw new Error(`Review ${index + 1} must provide a supported model`);
     }
     if (!existingConversationUrl && !SUPPORTED_EFFORTS.has(review.effort)) {
@@ -578,6 +581,7 @@ export function validateReviewBatch(reviews, { projectKey, repository } = {}) {
     }
     return {
       ...review,
+      model,
       ...provenance,
       existingConversationUrl,
     };
