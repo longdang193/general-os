@@ -1,6 +1,6 @@
 const SUPPORTED_MODELS = new Set(["GPT-5.6-Sol", "GPT-6", "GPT-6.2"]);
 const SUPPORTED_EFFORTS = new Set(["Instant", "Medium", "High"]);
-const MODEL_LABELS = { "GPT-5.6-Sol": "GPT-5.6 Sol", "GPT-6": "GPT-6", "GPT-6.2": "GPT-6.2" };
+const MODEL_LABELS = { "GPT-5.6-Sol": ["GPT-5.6", "GPT-5.6 Sol"], "GPT-6": ["GPT-6"], "GPT-6.2": ["GPT-6.2"] };
 const EFFORT_ORDER = ["Instant", "Medium", "High"];
 export const UI_ACTION_TIMEOUT_MS = 5000;
 export const MENU_TRANSITION_TIMEOUT_MS = 5000;
@@ -84,25 +84,32 @@ export async function openModelList(menu, { model } = {}) {
 
 export async function findModelOption(menu, model) {
   const options = menu.locator('[role="menuitemradio"]:visible');
-  const expectedLabel = MODEL_LABELS[model];
+  const expectedLabels = MODEL_LABELS[model];
+  const expectedLabel = expectedLabels[0];
   for (let index = 0; index < await options.count(); index += 1) {
     const option = options.nth(index);
-    const optionText = normalizeText(await option.innerText());
+    const optionText = await option.innerText();
+    const optionLabel = optionText.split(/\r?\n/, 1)[0].trim();
+    const optionLabelWithoutAvailability = optionLabel.replace(
+      /\s+(?:locked|unavailable|usage limit|limit reached|not available)$/i,
+      "",
+    );
+    const matchesExpectedLabel = expectedLabels.includes(optionLabel)
+      || expectedLabels.includes(optionLabelWithoutAvailability);
+    const normalizedOptionText = normalizeText(optionText);
     const getAttribute = typeof option.getAttribute === "function"
       ? (name) => option.getAttribute(name)
       : async () => null;
-    const unavailable = /(?:locked|unavailable|usage limit|limit reached|not available)/i.test(optionText)
+    const unavailable = /(?:locked|unavailable|usage limit|limit reached|not available)/i.test(normalizedOptionText)
       || (await getAttribute("aria-disabled")) === "true"
       || (await getAttribute("data-disabled")) === "true";
-    if (unavailable && optionText.startsWith(expectedLabel)) {
+    if (unavailable && matchesExpectedLabel) {
       throw createModelSelectionError(
         `Visible model option is unavailable: ${expectedLabel}`,
         "MODEL_UNAVAILABLE",
       );
     }
-    if (optionText === expectedLabel || optionText.startsWith(`${expectedLabel} `)) {
-      return option;
-    }
+    if (matchesExpectedLabel) return option;
   }
 
   throw createModelSelectionError(`Visible model option was not found: ${expectedLabel}`, "MODEL_MENU_TRANSIENT");
@@ -121,7 +128,7 @@ async function selectModel(menu, model) {
   const selectedOption = await findModelOption(menu, model);
   if ((await selectedOption.getAttribute("aria-checked")) !== "true") {
     throw createModelSelectionError(
-      `Selected model is not visibly confirmed: ${MODEL_LABELS[model]}`,
+      `Selected model is not visibly confirmed: ${MODEL_LABELS[model][0]}`,
       "MODEL_MENU_TRANSIENT",
     );
   }
@@ -191,7 +198,7 @@ export async function setEffort(menu, effort) {
 async function verifySelection(menu, model, effort) {
   const option = await findModelOption(menu, model);
   if ((await option.getAttribute("aria-checked")) !== "true") {
-    throw new Error(`Selected model is not visibly confirmed: ${MODEL_LABELS[model]}`);
+    throw new Error(`Selected model is not visibly confirmed: ${MODEL_LABELS[model][0]}`);
   }
 
   if ((await readEffort(menu)) !== effort) {

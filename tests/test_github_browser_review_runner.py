@@ -56,6 +56,32 @@ assert.equal(await findModelOption(menu, "GPT-5.6-Sol"), option);
 '''
     )
 
+def test_model_catalog_accepts_current_gpt_5_6_visible_label():
+    run_node_assertion(
+        f'''
+import assert from "node:assert/strict";
+import {{ findModelOption }} from {(ROOT / "src/general_os/assets/skills/github-browser-reviews/scripts/select-review-model.mjs").as_uri()!r};
+
+const option = {{ innerText: async () => "GPT-5.6\\nLeaving on December 23" }};
+const menu = {{
+  locator: (selector) => {{
+    assert.equal(selector, '[role="menuitemradio"]:visible');
+    return {{ count: async () => 1, nth: () => option }};
+  }},
+}};
+assert.equal(await findModelOption(menu, "GPT-5.6-Sol"), option);
+
+const similarOption = {{ innerText: async () => "GPT-5.6 Pro" }};
+const similarMenu = {{
+  locator: () => ({{ count: async () => 1, nth: () => similarOption }}),
+}};
+await assert.rejects(
+  findModelOption(similarMenu, "GPT-5.6-Sol"),
+  (error) => error.code === "MODEL_MENU_TRANSIENT",
+);
+'''
+    )
+
 def test_model_selection_distinguishes_missing_from_visible_unavailable_option():
     run_node_assertion(
         f'''
