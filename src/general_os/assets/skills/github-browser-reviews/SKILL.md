@@ -583,6 +583,18 @@ Before reporting success, record:
 - the copied response and capture interval;
 - any skipped checks or unavailable access.
 
+## Separate Inspection And Runner Outcomes
+
+A Computer Use failure while inspecting or attaching to a browser (for example,
+`getApp` cannot verify an allowed URL) is evidence only about that inspection.
+It does not establish that the review runner failed, stopped, or never submitted.
+
+When a runner may have started, reconcile its terminal output with the durable
+`batch-result.json` and each run's result and response artifacts before reporting
+runner status. Report inspection status separately. If runner artifacts cannot
+be reached, report runner status as unknown; do not infer failure from the GUI
+inspection error. Do not retry or resubmit without explicit user authorization.
+
 ## Completion Result
 
 Return `completed` when the requested prompt was submitted (or the existing

@@ -121,6 +121,7 @@ def test_reviewed_skill_mirrors_match_canonical_sources():
         "finishing-development-work",
         "requesting-code-review",
         "reviewing-pull-requests",
+        "github-browser-reviews",
         "test-driven-development",
         "executing-work",
         "orca-orchestration",
@@ -140,6 +141,18 @@ def test_reviewed_skill_mirrors_match_canonical_sources():
         / "code-reviewer.md"
     )
     assert reviewer.read_bytes() == packaged_reviewer.read_bytes()
+
+def test_github_browser_review_separates_inspection_and_runner_outcomes():
+    root = Path(__file__).parents[1]
+    skill = (root / ".agents" / "skills" / "github-browser-reviews" / "SKILL.md").read_text(
+        encoding="utf-8"
+    )
+    normalized = " ".join(skill.split())
+
+    assert "evidence only about that inspection" in normalized
+    assert "reconcile its terminal output with the durable `batch-result.json`" in normalized
+    assert "report runner status as unknown" in normalized
+    assert "Do not retry or resubmit without explicit user authorization" in normalized
 
 
 def test_openspec_execution_and_recovery_keep_shared_artifacts_accountable():
