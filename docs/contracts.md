@@ -198,3 +198,6 @@ it does not participate in project coordination or native runtime ownership.
 `--dry-run` is read-only. `--check` reports drift without writing and treats
 predecessor residue as a warning unless `--strict-migration` is supplied.
 `--prune` removes only unchanged files still owned by the central lock.
+`--replace-local PATH` explicitly replaces only the named modified or unowned
+central file from packaged source; project adoption and unrelated files remain
+outside its scope.

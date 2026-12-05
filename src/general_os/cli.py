@@ -110,6 +110,7 @@ def run_deploy(args: argparse.Namespace) -> int:
         prune=args.prune,
         strict_migration=args.strict_migration,
         adopt=args.repo is not None,
+        replace_local_files=args.replace_local or (),
     )
     _print(report)
     return code
@@ -159,6 +160,12 @@ def build_parser() -> argparse.ArgumentParser:
     deploy_command.add_argument("--check", action="store_true")
     deploy_command.add_argument("--prune", action="store_true")
     deploy_command.add_argument("--strict-migration", action="store_true")
+    deploy_command.add_argument(
+        "--replace-local",
+        action="append",
+        metavar="PATH",
+        help="replace one modified central file from package source (repeatable)",
+    )
     deploy_command.set_defaults(handler=run_deploy)
 
     return parser

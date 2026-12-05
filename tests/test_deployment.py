@@ -159,6 +159,65 @@ def test_shared_skill_updates_and_conflicts_are_checked_at_runtime_discovery_pat
     assert any(item["kind"] == "preserve" and item["path"] == "skills/demo/SKILL.md" for item in report["actions"])
 
 
+def test_replace_local_reconciles_only_explicit_central_file(tmp_path):
+    source = tmp_path / "source"
+    home = tmp_path / "home"
+    source.mkdir()
+    make_source(source)
+    deploy(source_root=source, home=home)
+
+    relative = "skills/demo/SKILL.md"
+    destination = home / ".agents/skills/demo/SKILL.md"
+    destination.write_text("local runner edit\n", encoding="utf-8")
+    unrelated = home / ".agents/skills/unrelated/SKILL.md"
+    unrelated.parent.mkdir(parents=True)
+    unrelated.write_text("user-owned skill\n", encoding="utf-8")
+    (source / ".agents/skills/demo/SKILL.md").write_text("canonical package\n", encoding="utf-8")
+
+    code, preview = deploy(
+        source_root=source,
+        home=home,
+        dry_run=True,
+        replace_local_files=[relative],
+    )
+
+    assert code == 0
+    assert preview["status"] == "dry-run"
+    assert any(item["kind"] == "replace" and item["path"] == relative for item in preview["actions"])
+    assert destination.read_text(encoding="utf-8") == "local runner edit\n"
+
+    code, report = deploy(source_root=source, home=home, replace_local_files=[relative])
+
+    assert code == 0
+    assert report["status"] == "applied"
+    assert destination.read_text(encoding="utf-8") == "canonical package\n"
+    assert unrelated.read_text(encoding="utf-8") == "user-owned skill\n"
+    check_code, check_report = deploy(source_root=source, home=home, check=True)
+    assert check_code == 0
+    assert check_report["status"] == "healthy"
+
+def test_replace_local_rejects_project_adoption_and_unknown_paths(tmp_path):
+    source = tmp_path / "source"
+    project = tmp_path / "project"
+    home = tmp_path / "home"
+    source.mkdir()
+    project.mkdir()
+    make_source(source)
+
+    with pytest.raises(DeploymentError, match="central deployment only"):
+        run_apply(
+            source,
+            project,
+            home,
+            replace_local_files=["skills/demo/SKILL.md"],
+        )
+    with pytest.raises(DeploymentError, match="not a central source"):
+        deploy(
+            source_root=source,
+            home=home,
+            replace_local_files=["skills/not-in-package/SKILL.md"],
+        )
+
 def test_packaged_assets_support_central_deployment(tmp_path):
     home = tmp_path / "home"
 

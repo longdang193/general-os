@@ -64,7 +64,7 @@ class DeploymentPlan:
 
     @property
     def pending(self) -> bool:
-        return any(action.kind in {"create", "update", "adopt", "remove"} for action in self.actions)
+        return any(action.kind in {"create", "update", "replace", "adopt", "remove"} for action in self.actions)
 
     @property
     def conflicts(self) -> bool:
@@ -453,6 +453,7 @@ def build_plan(
     source_root: str | Path | None = None,
     prune: bool = False,
     adopt: bool = False,
+    replace_local_files: Iterable[str] = (),
 ) -> DeploymentPlan:
     if adapter not in SUPPORTED_ADAPTERS:
         raise DeploymentError(f"unsupported adapter: {adapter}")
@@ -466,6 +467,13 @@ def build_plan(
     central = central.resolve()
     skill_root = central.parent / "skills"
     central_sources = _staged_sources(source, central)
+    replace_local_paths = set(replace_local_files)
+    if replace_local_paths and repo is not None:
+        raise DeploymentError("--replace-local is supported for central deployment only")
+    unknown_replacements = replace_local_paths - central_sources.keys()
+    if unknown_replacements:
+        path = sorted(unknown_replacements)[0]
+        raise DeploymentError(f"--replace-local path is not a central source: {path}")
     source_revision = _source_revision(source)
     manifest_digest = _manifest_digest(central_sources)
     central_lock_path = central / CENTRAL_LOCK
@@ -479,10 +487,16 @@ def build_plan(
         destination = _central_destination(relative, central)
         prior = old_managed.get(relative)
         action, current = _action_for_current(relative, destination, desired, prior)
+        if relative in replace_local_paths:
+            if action.kind != "preserve":
+                raise DeploymentError(
+                    f"--replace-local requires an existing locally modified file: {relative}"
+                )
+            action = Action("replace", relative, "explicit local replacement requested")
         actions.append(action)
-        if action.kind in {"create", "update"}:
+        if action.kind in {"create", "update", "replace"}:
             target_preconditions[str(destination)] = _digest(current) if current is not None else None
-        if action.kind in {"create", "update", "adopt", "unchanged"}:
+        if action.kind in {"create", "update", "replace", "adopt", "unchanged"}:
             next_managed[relative] = _digest(desired)
         elif isinstance(prior, str):
             next_managed[relative] = prior
@@ -634,7 +648,7 @@ def apply_plan(plan: DeploymentPlan) -> None:
 
         targets: dict[Path, bytes | None] = {}
         for action in plan.actions:
-            if action.kind not in {"create", "update", "remove"}:
+            if action.kind not in {"create", "update", "replace", "remove"}:
                 continue
             target, data = _target_for_action(
                 action,
@@ -704,6 +718,7 @@ def deploy(
     prune: bool = False,
     strict_migration: bool = False,
     adopt: bool = False,
+    replace_local_files: Iterable[str] = (),
 ) -> tuple[int, dict[str, object]]:
     if dry_run and check:
         raise DeploymentError("--dry-run and --check are mutually exclusive")
@@ -714,6 +729,7 @@ def deploy(
         source_root=source_root,
         prune=prune,
         adopt=adopt,
+        replace_local_files=replace_local_files,
     )
     if dry_run:
         return (1 if strict_migration and plan.residue else 0, plan.as_dict(status="dry-run"))

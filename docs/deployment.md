@@ -60,12 +60,14 @@ general-os deploy --adapter codex --dry-run
 general-os deploy --repo . --adapter codex --dry-run
 general-os deploy --repo . --adapter codex
 general-os deploy --adapter codex --check
+general-os deploy --adapter codex --dry-run --replace-local skills/demo/SKILL.md
+general-os deploy --adapter codex --replace-local skills/demo/SKILL.md
 general-os deploy --adapter codex --prune
 general-os deploy --repo . --adapter codex --check
 general-os deploy --repo . --adapter codex --strict-migration
 ```
 
-The first command installs or checks only the central runtime surface. The
+The first command previews central-only deployment without writing. The
 central `--check` and `--prune` forms inspect or maintain only the central
 installation. The `--repo` forms explicitly opt into one-shot project adoption
 or project-adoption inspection for that project.
@@ -74,3 +76,11 @@ nonzero when deployment is not healthy. `--prune` removes only unchanged files
 still owned by the central lock. Predecessor residue is report-only during a
 normal check; `--strict-migration` makes it a nonzero result. Deployment never
 deletes predecessor residue.
+
+`--replace-local PATH` explicitly replaces one locally modified or unowned
+central file with its packaged source and records the packaged digest as
+managed. Repeat the flag to replace multiple files. Use the exact relative
+`path` shown by the deployment report and preview with `--dry-run` first. The
+flag applies only to existing central files included in the package manifest;
+it cannot target project-adoption files or unrelated user skills. Replacement
+discards local file content, so preserve any needed edits before applying it.

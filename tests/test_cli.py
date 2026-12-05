@@ -316,6 +316,28 @@ def test_deploy_cli_defaults_to_central_only(monkeypatch, capsys):
     assert calls[0][0] is None
     assert calls[0][1]["adopt"] is False
 
+def test_deploy_cli_passes_explicit_local_replacements(monkeypatch, capsys):
+    calls = []
+    monkeypatch.setattr(
+        cli,
+        "deploy",
+        lambda repo, **kwargs: (calls.append((repo, kwargs)) or (0, {"repo_root": repo})),
+    )
+
+    assert main([
+        "deploy",
+        "--replace-local",
+        "skills/demo/SKILL.md",
+        "--replace-local",
+        "docs/rules/example.md",
+        "--dry-run",
+    ]) == 0
+    assert json.loads(capsys.readouterr().out) == {"repo_root": None}
+    assert calls[0][1]["replace_local_files"] == [
+        "skills/demo/SKILL.md",
+        "docs/rules/example.md",
+    ]
+
 
 def test_deploy_rejects_unsupported_adapter(capsys):
     with pytest.raises(SystemExit):
