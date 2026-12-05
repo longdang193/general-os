@@ -171,6 +171,35 @@ await assert.rejects(
 ''',
     )
 
+def test_model_selector_waits_for_chatgpt_profile_readiness_before_blocking():
+    run_node_assertion(
+        f'''
+import assert from "node:assert/strict";
+import {{ openModelMenu }} from {(ROOT / "src/general_os/assets/skills/github-browser-reviews/scripts/select-review-model.mjs").as_uri()!r};
+
+let selectorTimeout;
+const control = {{
+  waitFor: async (options) => {{
+    selectorTimeout = options.timeout;
+    throw new Error("selector still loading");
+  }},
+}};
+const page = {{
+  getByRole: (role, options) => {{
+    assert.equal(options.name, "Select ChatGPT model");
+    return {{ first: () => role === "menu" ? {{ isVisible: async () => false }} : control }};
+  }},
+}};
+
+await assert.rejects(
+  openModelMenu(page),
+  (error) => error.code === "MODEL_SELECTOR_NOT_READY"
+    && /30000 ms/.test(error.message),
+);
+assert.equal(selectorTimeout, 30000);
+'''
+    )
+
 
 def test_stable_text_fallback_requires_composer_readiness():
     run_node_assertion(
@@ -4237,6 +4266,38 @@ assert.equal(result.status, "blocked");
 assert.equal(result.failure_stage, "selection");
 assert.equal(result.failure_scope, "review");
 assert.equal(result.dispatch_state, "not_dispatched");
+'''
+    )
+
+def test_model_selector_readiness_timeout_is_blocked_before_dispatch():
+    run_node_assertion(
+        f'''
+import assert from "node:assert/strict";
+import {{ runReviewTransaction }} from {CLI_RUNNER.as_uri()!r};
+
+const sha = "0123456789abcdef0123456789abcdef01234567";
+const selectionError = new Error("Visible ChatGPT model selector did not become ready within 30000 ms");
+selectionError.code = "MODEL_SELECTOR_NOT_READY";
+const result = await runReviewTransaction({{}}, {{
+  runOutputDir: "review-output/run-model-selector-not-ready",
+  model: "GPT-6.2",
+  effort: "High",
+  prompt: "review prompt",
+  promptFile: "review.txt",
+  repository: "owner/repo",
+  commitSha: sha,
+  reviewUrls: [`https://github.com/owner/repo/blob/${{sha}}/file.md`],
+  dependencies: {{
+    runReviewPromptInNewTab: async () => {{ throw selectionError; }},
+    writeResult: async () => {{}},
+  }},
+}});
+
+assert.equal(result.status, "blocked");
+assert.equal(result.failure_code, "MODEL_SELECTOR_NOT_READY");
+assert.equal(result.failure_stage, "readiness");
+assert.equal(result.dispatch_state, "not_dispatched");
+assert.equal(result.submission_attempted, false);
 '''
     )
 

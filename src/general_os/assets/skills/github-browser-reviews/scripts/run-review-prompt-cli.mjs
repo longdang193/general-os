@@ -1130,7 +1130,7 @@ async function classifyFailureScope(stage, error, context) {
   if (/(?:browser|context|target).*(?:closed|close|disconnect)|(?:closed|close|disconnect).*(?:browser|context|target)/i.test(errorMessage(error))) {
     return "shared_context";
   }
-  if (stage === "selection") return "review";
+  if (stage === "selection" || stage === "readiness") return "review";
   if (stage === "submission" || stage === "completion") return "review";
   return null;
 }
@@ -1461,6 +1461,7 @@ export async function runReviewTransaction(context, options) {
     }
   } catch (error) {
     const transactionFailureReason = errorMessage(error);
+    if (error?.code === "MODEL_SELECTOR_NOT_READY") stage = "readiness";
     dispatchState = error.dispatchState
       || (error.submissionAttempted || (stage === "submission" && result.submission_attempted) ? "possibly_dispatched" : dispatchState);
     result.dispatch_state = dispatchState;
@@ -1588,7 +1589,7 @@ export async function runReviewTransaction(context, options) {
       );
     }
     if (result.status !== "completed") {
-      result.status = stage === "artifacts" || stage === "selection" ? "blocked" : "incomplete";
+      result.status = ["artifacts", "readiness", "selection"].includes(stage) ? "blocked" : "incomplete";
     }
     if (result.status !== "completed" && !recoveredCompletionSettled) {
       result.failure_scope = options.reviewPage && isPageClosed(page)

@@ -6,6 +6,7 @@ const EFFORT_ORDER = ["Instant", "Medium", "High"];
 export const UI_ACTION_TIMEOUT_MS = 5000;
 export const MENU_TRANSITION_TIMEOUT_MS = 5000;
 export const MODEL_MENU_TIMEOUT_MS = 10000;
+export const MODEL_SELECTOR_READINESS_TIMEOUT_MS = 30000;
 export const MODEL_MENU_INTERACTION_TIMEOUT_MS = UI_ACTION_TIMEOUT_MS;
 
 export function normalizeModel(model) {
@@ -32,9 +33,12 @@ export async function openModelMenu(page) {
 
   const control = page.getByRole("button", { name: "Select ChatGPT model" }).first();
   try {
-    await control.waitFor({ state: "visible", timeout: MODEL_MENU_TIMEOUT_MS });
+    await control.waitFor({ state: "visible", timeout: MODEL_SELECTOR_READINESS_TIMEOUT_MS });
   } catch {
-    throw new Error("Visible ChatGPT model selector was not found");
+    throw createModelSelectionError(
+      `Visible ChatGPT model selector did not become ready within ${MODEL_SELECTOR_READINESS_TIMEOUT_MS} ms`,
+      "MODEL_SELECTOR_NOT_READY",
+    );
   }
 
   await control.click({ timeout: UI_ACTION_TIMEOUT_MS });

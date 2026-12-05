@@ -90,6 +90,11 @@ requested model and effort are both visibly verified. If either value is not
 verified, report it as unverified or incomplete rather than guessing the
 cause.
 
+Wait up to 30 seconds for the visible model selector to become ready after the
+composer appears. If it remains absent, report a blocked selection with
+`MODEL_SELECTOR_NOT_READY` at the `readiness` stage and include final visible
+evidence; do not dispatch.
+
 ## Review Procedure
 
 ### 1. Prepare the revision
