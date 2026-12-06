@@ -5,7 +5,7 @@ description: Use when assigning one or more ChatGPT Web models to perform an ind
 
 # ChatGPT Web Code Review
 
-For each review, assign one fresh, independent Orca worker directly to the requested ChatGPT Web model and reasoning effort. Send one initial review task to that worker. Do not use Codex subagents or Codex CLI profiles. Follow [orca-orchestration](../orca-orchestration/SKILL.md) for Orca coordination.
+For each review, assign one fresh, independent Orca worker directly to the requested ChatGPT Web model and reasoning effort. Orca starts workers with its standard bootstrap, which tells the worker to retrieve its assignment brief. Put the formatted review task verbatim in that brief; the bootstrap is not the review task. Do not use Codex subagents or Codex CLI profiles. Follow [orca-orchestration](../orca-orchestration/SKILL.md) for Orca coordination.
 
 ## Assign reviewers
 
@@ -15,7 +15,7 @@ Use the model and effort requested by the user or review plan. For an independen
 
 Turn the user's request into a clear, self-contained task covering the objective, pinned revision, scope, context, review criteria, constraints, output format, and source links. Preserve the user's intent, criteria, exact revision and URLs, and read-only boundary. Do not omit, broaden, reinterpret, or add requirements.
 
-For a GitHub app review, begin each worker's task with `@GitHub` and include commit-pinned URLs for the in-scope files. Keep the same formatted task for all reviewers in a comparison.
+For a GitHub app review, begin the task in each Orca brief with `@GitHub` and include commit-pinned URLs for the in-scope files. Keep the same formatted task for all reviewers in a comparison. Do not replace or rewrite the task with worker-bootstrap text or extra review instructions.
 
 Example:
 
