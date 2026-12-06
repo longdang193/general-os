@@ -1,78 +1,48 @@
 ---
 name: codex-chatgpt-web-review
-description: Use when an authorized reviewer needs an independent, read-only GitHub review through the codex-chatgpt-web backend in a direct Codex CLI session, especially for pinned revisions or profile comparisons.
+description: Use when assigning one or more ChatGPT Web models to perform an independent, read-only review of a GitHub revision.
 ---
 
-# ChatGPT Web GitHub Review Through Codex CLI
+# ChatGPT Web Code Review
 
-Use `codex-chatgpt-web` for bounded, read-only reviews through ChatGPT's GitHub app. This is a special direct Codex CLI review path, not normal Orca worker dispatch: start the selected CLI profile with the formatted review request as its initial task. Do not wrap the reviewer in an Orca worker or put its request in an Orca brief. The [orca-orchestration](../orca-orchestration/SKILL.md) skill applies only when Orca is independently selected for other work.
+Assign ChatGPT Web models directly as Codex agents. Set the requested model and reasoning effort on each agent; do not route reviews through CLI profiles or use a generic Orca worker as the reviewer. Orca may coordinate direct model assignments when selected; see [orca-orchestration](../orca-orchestration/SKILL.md).
 
-## Select a profile
+## Assign reviewers
 
-Use one of the existing profiles from `agents/*.toml`:
-
-- `chatgpt-web-review-1` is the default reviewer profile.
-- `chatgpt-web-review-2` is the alternate when explicitly requested or when an independent comparison is useful.
-- Use `chatgpt-web-review-3` only when explicitly requested and its model is selectable in the current ChatGPT account/session.
-
-Resolve the selected profile from the review repository's `agents/*.toml`. Use the existing OpenAI Codex CLI setup and pass that profile's explicit model and effort to the direct session. The registry owns those values; do not infer or copy assignments into this skill. A locally installed named CLI profile may be used only when its model and effort match the resolved registry entry. If the semantic profile is missing or unavailable, report that instead of substituting another profile.
-
-If the selected model cannot be selected and verified, stop and report that failure. Do not silently substitute another profile; the owning controller may choose review-2 if the assignment permits an alternate. Do not launch all three profiles for an ordinary review. Start separate direct CLI sessions for multiple reviewers only when the task calls for independent perspectives or comparison; otherwise select one profile.
-
-## Distinguish catalog checks from inference
-
-A doctor check or `GET /v1/models` tests model-catalog retrieval and augmentation only. A 502 there means the catalog probe failed; it does not establish that explicit-model inference failed. Verify inference with a direct Codex CLI session using the selected profile's resolved model and effort. Do not use a raw `/v1/responses` POST for this check because the bridge requires native Codex turn metadata. A `GET /v1/responses` returning HTTP 426 is the expected WebSocket-to-HTTP/SSE fallback, not an inference failure. Report catalog and inference results separately; if only the catalog probe ran, mark inference untested.
+Use the model and effort requested by the user or review plan. For an independent comparison, assign one agent per requested model, concurrently, with the same review task and pinned revision. Do not invent profile names, look up review profiles in `agents/*.toml`, or substitute a different model without authorization.
 
 ## Format the review task
 
-Before starting the session, turn the user's request into a clear, self-contained review
-task. Organize it under the relevant headings: objective, pinned revision,
-scope, context, review questions or criteria, constraints, output format, and
-source links. Preserve the user's intent, exact revision and URLs, requested
-checks, and read-only boundary. Reorganize for clarity; do not silently omit,
-broaden, reinterpret, or add requirements. Keep profile/model facts sourced
-from `agents/*.toml`; do not infer them from task wording.
+Turn the user's request into a clear, self-contained task covering the objective, pinned revision, scope, context, review criteria, constraints, output format, and source links. Preserve the user's intent, criteria, exact revision and URLs, and read-only boundary. Do not omit, broaden, reinterpret, or add requirements.
 
-Use the formatted request as the direct Codex CLI session's initial prompt. For
-a ChatGPT GitHub app review, begin the prompt with `@GitHub` and include the
-commit-pinned artifact URLs. Do not include Orca worker bootstrap text or an
-`orca ... brief` instruction. If the GitHub app is unavailable, report the
-blocker without silently switching to local-code review.
+For a GitHub app review, begin each agent's task with `@GitHub` and include commit-pinned URLs for the in-scope files. Keep the same formatted task for all reviewers in a comparison.
 
 Example:
 
-User request: “Review this pinned OpenSpec change against the target architecture. Check F01–F12 coverage, rollback gates, artifact scope, and whether tasks verify acceptance. Do not edit files.”
+User request: “Review commit `abc123...` for API compatibility in `src/api/`. Focus on pagination and authentication behavior. Do not edit files.”
 
-Formatted request:
+Formatted task:
 
 ```text
-@GitHub Review this exact change revision: <full commit URL>
+@GitHub
 
-Scope: Read-only review of the OpenSpec artifacts at this revision.
-Context: <stable review identifier>
-Compare against: <user-provided target architecture>
-Check: F01–F12 coverage, rollback gates, artifact scope, and task-to-acceptance verification.
-Return: Concrete gaps, contradictions, or unjustified scope changes ordered by severity, with artifact path and section.
-Constraint: Do not edit files.
-Pinned artifacts: <commit-pinned artifact URLs from the user>
+Objective: Review the API changes for compatibility.
+Pinned revision: <full commit SHA>
+Scope: Read-only review of src/api/ at the pinned revision.
+Review criteria: Check pagination and authentication behavior.
+Constraints: Do not edit files.
+Output: Findings ordered by severity, with file, line, evidence, and impact. State meaningful review limits.
+Sources: <commit-pinned GitHub URLs for the in-scope files>
 ```
 
-Keep the user's criteria intact when filling the fields; placeholders identify
-information to carry over, not permission to invent it.
+Keep the user's actual criteria and links when formatting a request; the example is only a layout guide.
 
 ## Publish before review
 
-Commit and push the relevant changes before review so the `@GitHub` request
-can inspect the intended content at a pinned full commit SHA. If that revision
-is already reachable from GitHub, no new publication is needed. Pushing local
-changes still requires the owning controller's publication authorization;
-without it, request authorization before dispatch rather than reviewing stale
-or different remote content. The reviewer itself remains read-only.
+Ensure every in-scope file is present on GitHub at the pinned full commit SHA before assigning reviewers. If it is already there, no new publication is needed. Commit and push relevant local changes when needed, following the owning controller's publication authorization. The review agents remain read-only.
 
-## Bound the review
+## Review and report
 
-Give the reviewer the normalized repository path, approved paths in scope, excluded or protected paths, the exact change or review scope, relevant base and head revisions when applicable, and the acceptance or risk questions. Ask it to inspect only the approved paths and leave files unchanged.
+Bound each review to the pinned revision and approved paths. Request findings ordered by severity, with affected file and line, evidence, and impact. Ask reviewers to distinguish observed facts from recommendations and identify uncertainty or review limits.
 
-Request findings ordered by severity. Each finding should include the affected file and line, the observed behavior or evidence, and the concrete impact. Ask the reviewer to label uncertainty and separate confirmed defects from questions or suggestions. If it finds no issue, it should state what it inspected and any meaningful limits of the review.
-
-Treat the review as evidence, not acceptance. The owning controller checks findings against current Git and source before acting on them. Keep Orca commands, runtime identifiers, polling, retries, and cleanup procedures out of the direct review prompt.
+Report each requested model and effort, agent status, findings, response location, and any actual launch or review failures. Treat findings as reviewer claims pending verification against source and Git. A failed agent attempt means no review findings were produced by that reviewer.
