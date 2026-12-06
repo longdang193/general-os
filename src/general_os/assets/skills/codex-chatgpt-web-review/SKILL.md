@@ -5,17 +5,17 @@ description: Use when assigning one or more ChatGPT Web models to perform an ind
 
 # ChatGPT Web Code Review
 
-For each review, assign one fresh, independent agent directly to the requested ChatGPT Web model and reasoning effort. This may be a native Codex agent or an Orca worker. Send one initial review task to that agent; see [orca-orchestration](../orca-orchestration/SKILL.md) when Orca coordinates the assignment.
+For each review, assign one fresh, independent Orca worker directly to the requested ChatGPT Web model and reasoning effort. Send one initial review task to that worker. Do not use Codex subagents or Codex CLI profiles. Follow [orca-orchestration](../orca-orchestration/SKILL.md) for Orca coordination.
 
 ## Assign reviewers
 
-Use the model and effort requested by the user or review plan. For an independent comparison, assign one fresh agent per requested model, concurrently, each once, with the same review task and pinned revision. Do not substitute a different model without authorization.
+Use the model and effort requested by the user or review plan. For an independent comparison, assign one fresh Orca worker per requested model, concurrently, each once, with the same review task and pinned revision. Do not substitute a different model without authorization.
 
 ## Format the review task
 
 Turn the user's request into a clear, self-contained task covering the objective, pinned revision, scope, context, review criteria, constraints, output format, and source links. Preserve the user's intent, criteria, exact revision and URLs, and read-only boundary. Do not omit, broaden, reinterpret, or add requirements.
 
-For a GitHub app review, begin each agent's task with `@GitHub` and include commit-pinned URLs for the in-scope files. Keep the same formatted task for all reviewers in a comparison.
+For a GitHub app review, begin each worker's task with `@GitHub` and include commit-pinned URLs for the in-scope files. Keep the same formatted task for all reviewers in a comparison.
 
 Example:
 
@@ -39,10 +39,10 @@ Keep the user's actual criteria and links when formatting a request; the example
 
 ## Publish before review
 
-Ensure every in-scope file is present on GitHub at the pinned full commit SHA before assigning reviewers. If it is already there, no new publication is needed. Commit and push relevant local changes when needed, following the owning controller's publication authorization. The review agents remain read-only.
+Ensure every in-scope file is present on GitHub at the pinned full commit SHA before assigning reviewers. If it is already there, no new publication is needed. Commit and push relevant local changes when needed, following the owning controller's publication authorization. The review workers remain read-only.
 
 ## Review and report
 
 Bound each review to the pinned revision and approved paths. Request findings ordered by severity, with affected file and line, evidence, and impact. Ask reviewers to distinguish observed facts from recommendations and identify uncertainty or review limits.
 
-Report each requested model and effort, agent status, findings, response location, and any actual launch or review failures. Treat findings as reviewer claims pending verification against source and Git. A failed agent attempt means no review findings were produced by that reviewer.
+Report each requested model and effort, worker status, findings, response location, and any actual launch or review failures. Treat findings as reviewer claims pending verification against source and Git. A failed worker attempt means no review findings were produced by that reviewer.
