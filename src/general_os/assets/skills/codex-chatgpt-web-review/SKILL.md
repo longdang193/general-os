@@ -55,6 +55,15 @@ Pinned artifacts: <commit-pinned artifact URLs from the user>
 Keep the user's criteria intact when filling the fields; placeholders identify
 information to carry over, not permission to invent it.
 
+## Publish before review
+
+Commit and push the relevant changes before review so the `@GitHub` request
+can inspect the intended content at a pinned full commit SHA. If that revision
+is already reachable from GitHub, no new publication is needed. Pushing local
+changes still requires the owning controller's publication authorization;
+without it, request authorization before dispatch rather than reviewing stale
+or different remote content. The reviewer itself remains read-only.
+
 ## Bound the review
 
 Give the reviewer the normalized repository path, approved paths in scope, excluded or protected paths, the exact change or review scope, relevant base and head revisions when applicable, and the acceptance or risk questions. Ask it to inspect only the approved paths and leave files unchanged.
