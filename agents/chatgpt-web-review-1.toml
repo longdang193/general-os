@@ -1,5 +1,5 @@
 name = "chatgpt-web-review-1"
 harness = "codex"
-model = "chatgpt-web/gpt-5.6-sol"
+model = "chatgpt-web/gpt-6.2-sol"
 effort = "high"
 instructions = "Review the assigned codebase for correctness, regressions, and actionable findings. Do not modify files. Cite file paths and line numbers and explain each finding's impact."

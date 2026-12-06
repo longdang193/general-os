@@ -11,12 +11,17 @@ Use `codex-chatgpt-web` for bounded, read-only reviews through ChatGPT's GitHub 
 
 Use one of the existing profiles from `agents/*.toml`:
 
-- `chatgpt-web-review-3` is the default reviewer profile.
-- `chatgpt-web-review-1` or `chatgpt-web-review-2` may be selected when the task explicitly requests them or when a comparison is useful.
+- `chatgpt-web-review-1` is the default reviewer profile.
+- `chatgpt-web-review-2` is the alternate when explicitly requested or when an independent comparison is useful.
+- Use `chatgpt-web-review-3` only when explicitly requested and its model is selectable in the current ChatGPT account/session.
 
 Resolve the selected profile from the review repository's `agents/*.toml`. Use the existing OpenAI Codex CLI setup and pass that profile's explicit model and effort to the direct session. The registry owns those values; do not infer or copy assignments into this skill. A locally installed named CLI profile may be used only when its model and effort match the resolved registry entry. If the semantic profile is missing or unavailable, report that instead of substituting another profile.
 
-Do not launch all three profiles for an ordinary review. Start separate direct CLI sessions for multiple reviewers only when the task calls for independent perspectives or comparison; otherwise select one profile.
+If the selected model cannot be selected and verified, stop and report that failure. Do not silently substitute another profile; the owning controller may choose review-2 if the assignment permits an alternate. Do not launch all three profiles for an ordinary review. Start separate direct CLI sessions for multiple reviewers only when the task calls for independent perspectives or comparison; otherwise select one profile.
+
+## Distinguish catalog checks from inference
+
+A doctor check or `GET /v1/models` tests model-catalog retrieval and augmentation only. A 502 there means the catalog probe failed; it does not establish that explicit-model inference failed. Verify inference with a direct Codex CLI session using the selected profile's resolved model and effort. Do not use a raw `/v1/responses` POST for this check because the bridge requires native Codex turn metadata. A `GET /v1/responses` returning HTTP 426 is the expected WebSocket-to-HTTP/SSE fallback, not an inference failure. Report catalog and inference results separately; if only the catalog probe ran, mark inference untested.
 
 ## Format the review task
 
