@@ -5,11 +5,11 @@ description: Use when assigning one or more ChatGPT Web models to perform an ind
 
 # ChatGPT Web Code Review
 
-Assign ChatGPT Web models directly as Codex agents. Set the requested model and reasoning effort on each agent; do not route reviews through CLI profiles or use a generic Orca worker as the reviewer. Orca may coordinate direct model assignments when selected; see [orca-orchestration](../orca-orchestration/SKILL.md).
+For each review, assign one fresh, independent agent directly to the requested ChatGPT Web model and reasoning effort. This may be a native Codex agent or an Orca worker. Send one initial review task to that agent; see [orca-orchestration](../orca-orchestration/SKILL.md) when Orca coordinates the assignment.
 
 ## Assign reviewers
 
-Use the model and effort requested by the user or review plan. For an independent comparison, assign one agent per requested model, concurrently, with the same review task and pinned revision. Do not invent profile names, look up review profiles in `agents/*.toml`, or substitute a different model without authorization.
+Use the model and effort requested by the user or review plan. For an independent comparison, assign one fresh agent per requested model, concurrently, each once, with the same review task and pinned revision. Do not substitute a different model without authorization.
 
 ## Format the review task
 
