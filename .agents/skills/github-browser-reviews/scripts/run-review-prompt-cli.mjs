@@ -1397,9 +1397,10 @@ export async function runReviewTransaction(context, options) {
       ? await captureReviewResponse(page, {
         intervalMs: options.reopenIntervalMs,
         captureDueAt: review.dispatchAt ? review.dispatchAt + options.reopenIntervalMs : null,
+        freshConversation: !existingConversationCapture,
         conversationUrl: options.existingConversationUrl || result.last_visible_conversation_url || review.currentUrl || result.conversation_url || page.url(),
-          submittedPrompt: review.submittedPrompt,
-          submittedUserTurnId: review.submittedUserTurnId,
+        submittedPrompt: existingConversationCapture ? review.submittedPrompt : null,
+        submittedUserTurnId: existingConversationCapture ? review.submittedUserTurnId : null,
         reopenPage: options.reopenPage,
         captureLock: options.captureLock,
         onSnapshot: persistSnapshot,
@@ -1466,6 +1467,11 @@ export async function runReviewTransaction(context, options) {
     } else if (captureMode) {
       result.capture_status = "captured";
       result.no_assistant_output_visible = false;
+      if (!existingConversationCapture) {
+        result.submission = "acknowledged";
+        result.dispatch_state = "acknowledged";
+        dispatchState = "acknowledged";
+      }
       result.status = "completed";
       result.failure_scope = null;
       result.failure_stage = null;
@@ -1504,7 +1510,7 @@ export async function runReviewTransaction(context, options) {
   } catch (error) {
     const transactionFailureReason = errorMessage(error);
     if (error?.code === "MODEL_SELECTOR_NOT_READY") stage = "readiness";
-    if (error?.code === "COMPOSER_TEXT_MISMATCH") stage = "prompt_entry";
+    if (error?.code === "COMPOSER_EMPTY" || error?.code === "SEND_NOT_READY") stage = "prompt_entry";
     dispatchState = error.dispatchState
       || (error.submissionAttempted || (stage === "submission" && result.submission_attempted) ? "possibly_dispatched" : dispatchState);
     result.dispatch_state = dispatchState;
@@ -1555,9 +1561,8 @@ export async function runReviewTransaction(context, options) {
           const capture = await captureReviewResponse(page, {
             intervalMs: options.reopenIntervalMs,
             captureDueAt: baseline.dispatchAt ? baseline.dispatchAt + options.reopenIntervalMs : null,
+            freshConversation: true,
             conversationUrl: captureConversationUrl,
-            submittedPrompt: baseline.submittedPrompt,
-            submittedUserTurnId: baseline.submittedUserTurnId,
             reopenPage: options.reopenPage,
             captureLock: options.captureLock,
             onSnapshot: persistSnapshot,
@@ -1706,8 +1711,7 @@ export async function runReviewTransaction(context, options) {
         result.submission = "ambiguous";
       }
     }
-    if (result.failure_scope === "shared_context"
-      || dispatchState !== "not_dispatched" && result.submission !== "acknowledged") {
+    if (result.failure_scope === "shared_context") {
       options.dispatchGate?.stop?.();
     }
   } finally {

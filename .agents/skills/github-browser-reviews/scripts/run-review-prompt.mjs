@@ -3,7 +3,7 @@ import { MENU_TRANSITION_TIMEOUT_MS, selectReviewModel } from "./select-review-m
 const CHATGPT_URL = "https://chatgpt.com/";
 export const UI_ACTION_TIMEOUT_MS = 5000;
 export const COMPOSER_READINESS_TIMEOUT_MS = 30000;
-export const SUBMISSION_ACK_TIMEOUT_MS = 10000;
+export const SUBMISSION_ACK_TIMEOUT_MS = 2000;
 export const SUBMISSION_ACK_POLL_MS = 50;
 export const SUBMITTED_TURN_ID_TIMEOUT_MS = 2000;
 export const AMBIGUOUS_DISPATCH_TIMEOUT_MS = 15000;
@@ -607,6 +607,27 @@ async function hasSubmittedUserTurn(page, prompt, submittedUserTurnId = null) {
   }
 }
 
+async function readVisibleUserTurnCount(page) {
+  try {
+    return await page.locator(USER_TURN_SELECTOR).count();
+  } catch {
+    return null;
+  }
+}
+
+async function hasStructuralSubmissionAcknowledgement(page, composer, baselineUserTurnCount, baselineConversationId) {
+  const composerText = await readComposerText(composer).catch(() => null);
+  if (composerText !== null && composerText.trim() === "") return true;
+
+  const userTurnCount = await readVisibleUserTurnCount(page);
+  if (baselineUserTurnCount !== null && userTurnCount !== null && userTurnCount > baselineUserTurnCount) return true;
+
+  const conversationId = extractConversationIdentity(readPageUrl(page));
+  return Boolean(conversationId
+    && !isSyntheticConversationId(conversationId)
+    && conversationId !== baselineConversationId);
+}
+
 async function readVisibleConversationTurnState(page) {
   try {
     if (typeof page.evaluate === "function") {
@@ -731,23 +752,20 @@ export async function readSubmittedUserTurnId(page, prompt, { timeoutMs = SUBMIT
   return null;
 }
 
-export async function isPromptVisibleInComposer(composer, prompt) {
-  const expectedPrompt = normalizePromptText(prompt);
-
+async function readComposerText(composer) {
   try {
-    if (normalizePromptText(await composer.inputValue()) === expectedPrompt) return true;
+    return await composer.inputValue();
   } catch {
     // Contenteditable composers do not expose inputValue.
   }
-
-  return normalizePromptText(await composer.innerText()) === expectedPrompt;
+  return composer.innerText();
 }
 
-async function createPromptMismatchError(composer, prompt) {
-  const observedText = await composer.inputValue().catch(async () => composer.innerText());
+async function createEmptyComposerError(composer, prompt) {
+  const observedText = await readComposerText(composer).catch(() => "");
   const observed = normalizePromptText(observedText);
-  const error = new Error("Composer text did not match the requested prompt after filling");
-  error.code = "COMPOSER_TEXT_MISMATCH";
+  const error = new Error("Composer was empty after filling the requested prompt");
+  error.code = "COMPOSER_EMPTY";
   error.promptDiagnostic = {
     expectedLength: normalizePromptText(prompt).length,
     observedLength: observed.length,
@@ -820,6 +838,7 @@ export async function captureReviewResponse(page, {
   intervalMs = PROFILE_REOPEN_INTERVAL_MS,
   captureDueAt = null,
   conversationUrl = null,
+  freshConversation = false,
   submittedPrompt = null,
   submittedUserTurnId = null,
   reopenPage,
@@ -839,13 +858,14 @@ export async function captureReviewResponse(page, {
   const interruptCapture = async () => {
     const interruptedSnapshot = await readCompletionSnapshot(page, { includeText: true });
     const expectedConversationId = persistedConversationId
-      || extractConversationIdentity(conversationUrl || readPageUrl(page));
+      || extractConversationIdentity(conversationUrl || "")
+      || extractConversationIdentity(readPageUrl(page));
     const visibleAssistant = Boolean(interruptedSnapshot.assistantText?.trim());
     const conversationMatches = interruptedSnapshot.routeStable !== false
       && Boolean(expectedConversationId)
       && Boolean(interruptedSnapshot.conversationId)
       && interruptedSnapshot.conversationId === expectedConversationId;
-    const submittedTurnMatches = !submissionEvidenceAvailable
+    const submittedTurnMatches = freshConversation || !submissionEvidenceAvailable
       || await hasSubmittedTurnAssociation(page, submittedPrompt, submittedUserTurnId);
     const responseTurnObserved = conversationMatches
       && submittedTurnMatches
@@ -874,12 +894,12 @@ export async function captureReviewResponse(page, {
       const persistedIdentityIsCanonical = persistedConversationId
         && !isSyntheticConversationId(persistedConversationId);
       if (!candidateId || isSyntheticConversationId(candidateId) || persistedIdentityIsCanonical) return;
-       if (!submissionEvidenceAvailable || !await hasSubmittedTurnAssociation(
+      if (!freshConversation && (!submissionEvidenceAvailable || !await hasSubmittedTurnAssociation(
          page,
          submittedPrompt,
          submittedUserTurnId,
          { requireAssistantAssociation: false },
-       )) return;
+      ))) return;
       const verifiedUrl = readPageUrl(page);
       const verifiedId = extractConversationIdentity(verifiedUrl);
       if (verifiedId !== candidateId || !matchesConversationUrl(verifiedUrl, candidateUrl)) return;
@@ -923,8 +943,8 @@ export async function captureReviewResponse(page, {
     let currentRouteMatchesSubmission = false;
     if (canonicalCurrentRoute
       && (unresolvedCaptureIdentity || changedCanonicalRoute && !routeChangedAfterCaptureStarted)
-      && submissionEvidenceAvailable) {
-       const submittedTurnMatches = await hasSubmittedTurnAssociation(
+      && (freshConversation || submissionEvidenceAvailable)) {
+       const submittedTurnMatches = freshConversation || await hasSubmittedTurnAssociation(
          page,
          submittedPrompt,
          submittedUserTurnId,
@@ -970,8 +990,8 @@ export async function captureReviewResponse(page, {
     }
 
     const assistant = await waitForCapturePageReady(capturePage, captureConversationUrl, {
-      submittedPrompt,
-      submittedUserTurnId,
+      submittedPrompt: freshConversation ? null : submittedPrompt,
+      submittedUserTurnId: freshConversation ? null : submittedUserTurnId,
       deadlineAt: captureDeadlineAt,
       signal,
     });
@@ -1054,15 +1074,10 @@ export function isResponseContentReady(response) {
 
 export async function submitPrompt(page, composer, prompt, { beforeSubmit, afterDispatchAttempt, signal } = {}) {
   throwIfAborted(signal);
+  const baselineUserTurnCount = await readVisibleUserTurnCount(page);
+  const baselineConversationId = extractConversationIdentity(readPageUrl(page));
   await composer.fill(prompt, { timeout: UI_ACTION_TIMEOUT_MS });
-  const settleDeadline = Date.now() + 2000;
-  while (!(await isPromptVisibleInComposer(composer, prompt)) && Date.now() < settleDeadline) {
-    if (typeof page.waitForTimeout !== "function") break;
-    await page.waitForTimeout(Math.min(SUBMISSION_ACK_POLL_MS, settleDeadline - Date.now()));
-  }
-  if (!(await isPromptVisibleInComposer(composer, prompt))) {
-    throw await createPromptMismatchError(composer, prompt);
-  }
+  if (!(await readComposerText(composer)).trim()) throw await createEmptyComposerError(composer, prompt);
 
   const sendButton = page.getByRole("button", { name: /^(Send|Send message|Submit)$/i }).first();
   throwIfAborted(signal);
@@ -1070,21 +1085,22 @@ export async function submitPrompt(page, composer, prompt, { beforeSubmit, after
   let dispatchAt = null;
   try {
     const sendButtonVisible = await sendButton.isVisible();
+    const sendButtonEnabled = sendButtonVisible && await sendButton.isEnabled();
     throwIfAborted(signal);
-    if (sendButtonVisible) {
-      if (beforeSubmit) await beforeSubmit();
-      throwIfAborted(signal);
-      if (!(await isPromptVisibleInComposer(composer, prompt))) throw await createPromptMismatchError(composer, prompt);
-      dispatchState = "possibly_dispatched";
-      dispatchAt = Date.now();
+    if (!sendButtonVisible || !sendButtonEnabled) {
+      const error = new Error("ChatGPT Send control was not ready after filling the prompt");
+      error.code = "SEND_NOT_READY";
+      throw error;
+    }
+    if (!(await readComposerText(composer)).trim()) throw await createEmptyComposerError(composer, prompt);
+    if (beforeSubmit) await beforeSubmit();
+    throwIfAborted(signal);
+    dispatchState = "possibly_dispatched";
+    dispatchAt = Date.now();
+    try {
       await sendButton.click({ timeout: UI_ACTION_TIMEOUT_MS });
-    } else {
-      if (beforeSubmit) await beforeSubmit();
-      throwIfAborted(signal);
-      if (!(await isPromptVisibleInComposer(composer, prompt))) throw await createPromptMismatchError(composer, prompt);
-      dispatchState = "possibly_dispatched";
-      dispatchAt = Date.now();
-      await composer.press("Enter", { timeout: UI_ACTION_TIMEOUT_MS });
+    } finally {
+      await afterDispatchAttempt?.();
     }
   } catch (error) {
     error.submissionAttempted = dispatchState !== "not_dispatched";
@@ -1093,24 +1109,17 @@ export async function submitPrompt(page, composer, prompt, { beforeSubmit, after
     throw error;
   }
 
-  try {
-    const deadline = Date.now() + SUBMISSION_ACK_TIMEOUT_MS;
-    while (!await hasSubmittedUserTurn(page, prompt)) {
-      const remaining = deadline - Date.now();
-      if (remaining <= 0) {
-        const error = new Error("Submitted user turn was not visibly observed");
-        error.submissionAttempted = true;
-        error.dispatchState = "possibly_dispatched";
-        throw error;
-      }
-      await page.waitForTimeout(Math.min(SUBMISSION_ACK_POLL_MS, remaining));
-    }
-    await afterDispatchAttempt?.();
-  } catch (error) {
-    error.submissionAttempted = true;
-    error.dispatchState ||= "possibly_dispatched";
-    error.dispatchAt = dispatchAt;
-    throw error;
+  let submissionAcknowledged = false;
+  const acknowledgementDeadline = Date.now() + SUBMISSION_ACK_TIMEOUT_MS;
+  while (Date.now() < acknowledgementDeadline) {
+    submissionAcknowledged = await hasStructuralSubmissionAcknowledgement(
+      page,
+      composer,
+      baselineUserTurnCount,
+      baselineConversationId,
+    );
+    if (submissionAcknowledged || typeof page.waitForTimeout !== "function") break;
+    await page.waitForTimeout(Math.min(SUBMISSION_ACK_POLL_MS, acknowledgementDeadline - Date.now()));
   }
 
   let currentUrl = readPageUrl(page);
@@ -1130,8 +1139,8 @@ export async function submitPrompt(page, composer, prompt, { beforeSubmit, after
     dispatchAt,
     conversationId: extractConversationIdentity(currentUrl),
     submissionConversationId: extractConversationIdentity(currentUrl),
-    dispatchState: "acknowledged",
-    submission: "acknowledged",
+    dispatchState: submissionAcknowledged ? "acknowledged" : "possibly_dispatched",
+    submission: submissionAcknowledged ? "acknowledged" : "ambiguous",
   };
 }
 
@@ -1573,7 +1582,7 @@ export async function waitForExistingReviewCompletion(page, {
   };
 }
 
-export async function runReviewPrompt(page, { beforeSubmit, afterDispatchAttempt, model, effort, prompt, signal, onModelVerified, dispatchGate }) {
+export async function runReviewPrompt(page, { beforeSubmit, afterDispatchAttempt, model, effort, prompt, signal, onModelVerified, dispatchGate, freshConversation = false }) {
   assertPrompt(prompt);
   throwIfAborted(signal);
   const composer = await openChatGPT(page);
@@ -1599,10 +1608,12 @@ export async function runReviewPrompt(page, { beforeSubmit, afterDispatchAttempt
   }
 
   let submittedUserTurnId = null;
-  try {
-    submittedUserTurnId = await readSubmittedUserTurnId(page, prompt);
-  } catch {
-    // Submission is already acknowledged; turn lookup is best effort.
+  if (!freshConversation) {
+    try {
+      submittedUserTurnId = await readSubmittedUserTurnId(page, prompt);
+    } catch {
+      // Submission is already acknowledged; turn lookup is best effort.
+    }
   }
   const latestUrl = readPageUrl(page, submission.currentUrl);
   const latestConversationId = extractConversationIdentity(latestUrl);
@@ -1664,7 +1675,7 @@ export async function runReviewPromptInNewTab(context, options = {}) {
         dispatchState: "not_dispatched",
       };
     }
-    return { page, ...(await runReviewPrompt(page, options)) };
+    return { page, ...(await runReviewPrompt(page, { ...options, freshConversation: true })) };
   } catch (error) {
     if (error && typeof error === "object") {
       error.reviewPage = page;
