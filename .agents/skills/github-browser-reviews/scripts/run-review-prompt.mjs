@@ -562,14 +562,13 @@ async function waitForCapturePageReady(page, conversationUrl, {
       responseTurnObserved,
       stableSampleCount,
       currentUrl,
-      assistantTextObserved: true,
+      assistantTextObserved: assistant.assistantTurnCount > 0,
     };
     lastRouteReadSample = routeSample;
     if (assistant.assistantText?.trim()) {
       lastRouteVerifiedSample = routeSample;
     }
-    if (responseTurnObserved && assistant.assistantMessageId
-      && assistant.assistantText && stableSampleCount >= 2) {
+    if (responseTurnObserved && assistant.assistantText?.trim()) {
       return { ...routeSample, responseTurnObserved: true };
     }
 
@@ -870,7 +869,7 @@ export async function captureReviewResponse(page, {
       ...interruptedSnapshot,
       assistantText: interruptedSnapshot.assistantText,
       conversationMatches,
-      assistantTextObserved: conversationMatches,
+      assistantTextObserved: conversationMatches && interruptedSnapshot.assistantTurnCount > 0,
       checkpointAccepted: responseTurnObserved,
       response,
       responseTurnObserved,
@@ -978,20 +977,21 @@ export async function captureReviewResponse(page, {
     }
 
     let capturePage = page;
-    const captureDeadlineAt = Date.now() + CAPTURE_PAGE_READY_TIMEOUT_MS;
+    const navigationDeadlineAt = Date.now() + CAPTURE_PAGE_READY_TIMEOUT_MS;
     if (reopenPage && captureConversationId && !isSyntheticConversationId(captureConversationId)) {
       try {
-        const reopened = await reopenPage({ conversationUrl: captureConversationUrl, page, deadlineAt: captureDeadlineAt });
+        const reopened = await reopenPage({ conversationUrl: captureConversationUrl, page, deadlineAt: navigationDeadlineAt });
         capturePage = reopened?.page || reopened;
       } catch (error) {
         if (!isNavigationTimeout(error)) throw error;
       }
     }
 
+    const extractionDeadlineAt = Date.now() + CAPTURE_PAGE_READY_TIMEOUT_MS;
     const assistant = await waitForCapturePageReady(capturePage, captureConversationUrl, {
       submittedPrompt: freshConversation ? null : submittedPrompt,
       submittedUserTurnId: freshConversation ? null : submittedUserTurnId,
-      deadlineAt: captureDeadlineAt,
+      deadlineAt: extractionDeadlineAt,
       signal,
     });
     const currentUrl = readPageUrl(capturePage);

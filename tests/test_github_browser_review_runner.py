@@ -5496,6 +5496,9 @@ const result = await runReviewTransaction({{}}, {{
         currentUrl: url,
         response: "",
         assistantMessageId: null,
+        assistantTurnCount: 0,
+        conversationMatches: true,
+        assistantTextObserved: false,
         responseTurnObserved: false,
         checkpointAccepted: true,
       }},
@@ -5505,6 +5508,7 @@ const result = await runReviewTransaction({{}}, {{
 
 assert.equal(result.status, "incomplete");
 assert.equal(result.completion, "captured");
+assert.equal(result.no_assistant_output_visible, null);
 assert.match(result.failure_reason, /No visible assistant output was captured/);
 ''',
     )
@@ -6574,7 +6578,7 @@ assert.ok(assistantReads >= 4);
     )
 
 
-def test_capture_mode_requires_a_repeated_visible_sample_before_capture():
+def test_capture_mode_saves_the_first_visible_assistant_sample():
     run_node_assertion(
         f'''
 import assert from "node:assert/strict";
@@ -6602,8 +6606,8 @@ const result = await captureReviewResponse(page, {{
 }});
 
 assert.equal(result.status, "captured");
-assert.equal(result.response, "Stable response");
-assert.ok(reads >= 3);
+assert.equal(result.response, "Still streaming");
+assert.equal(reads, 1);
 ''',
     )
 

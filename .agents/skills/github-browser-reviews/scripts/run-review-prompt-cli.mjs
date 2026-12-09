@@ -1288,7 +1288,7 @@ export async function runReviewTransaction(context, options) {
     try {
       await writeResponse(
         join(outputDir, "response.md"),
-        "assistant output unavailable; the expected conversation was not successfully inspected\n",
+        "no assistant text could be extracted from the expected conversation at capture time\n",
       );
       result.response_path = "response.md";
       result.response_capture = "none";

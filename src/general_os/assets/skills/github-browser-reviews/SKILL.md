@@ -261,22 +261,23 @@ uses the canonical route from the owned tab as its conversation identity;
 capture does not require user-turn text or count matching. Capture-only runs using an existing conversation
 URL use a read-only preflight and do not require the composer. After the configured
 capture delay, the runner navigates a page in the owned authenticated context to
-the canonical conversation URL, then uses one bounded 15-second window for navigation,
-page stabilization, and visible assistant-output capture before writing
-`response.md` plus `result.json`.
+the canonical conversation URL with up to 15 seconds for navigation. After
+navigation returns, it allows up to 15 seconds to extract visible assistant text
+from that conversation before writing `response.md` plus `result.json`.
 
 This capture path intentionally does not verify response completeness, terminal
-markers, revision evidence, review outcome, or semantic quality. It does not
-require a stable final turn: two matching visible assistant id/text samples
-permit early capture; at the deadline, use the latest route-verified output,
-subject to conversation identity. A fresh review uses its own tab and thread, so
-capture does not repeat full-prompt matching against the rendered conversation.
+markers, revision evidence, review outcome, or semantic quality. It saves the
+first nonempty assistant text found on the expected conversation without waiting
+for repeated samples or a stable final turn. A fresh review uses its own tab and
+thread, so capture does not repeat full-prompt matching against the rendered
+conversation.
 Read-only capture of an existing thread remains bound to its supplied URL. Partial, planning-only,
 interrupted, and empty output are valid capture outcomes. Set
 `no_assistant_output_visible: true` and write `no assistant output` only after
-sampling the expected conversation and observing empty assistant text. If that
-conversation could not be inspected, keep the flag `null`, mark capture
-incomplete, and record `assistant output unavailable` in `response.md`.
+finding an assistant turn with empty text on the expected conversation. If no
+assistant text could be extracted, keep the flag `null`, mark capture
+incomplete, and record `no assistant text could be extracted from the expected
+conversation at capture time` in `response.md`.
 Cleanup status is recorded independently and does not erase a saved response.
 `capture_interval_ms`
 records the configured delay, and
@@ -572,9 +573,10 @@ retry a bloated request.
 ### 5. Capture the visible response
 
 The runner waits for `--reopen-interval` seconds, then navigates a page in the
-owned profile directly to the existing conversation URL containing the response. It waits up
-to 15 seconds for the page to load and stabilize, then copies whatever assistant
-output is visible. A valid thread URL is required; if none is available, record
+owned profile directly to the existing conversation URL containing the response.
+It allows up to 15 seconds for navigation and a separate up to 15 seconds to
+extract visible assistant text, then copies whatever text it found. A valid
+thread URL is required; if none is available, record
 an incomplete capture without reopening ChatGPT home.
 Treat `local-chatgpt:` route IDs as provisional; promote a later canonical
 `/c/<id>` route from the owned fresh review tab before reopening. Do not use a
