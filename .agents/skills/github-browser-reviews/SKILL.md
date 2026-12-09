@@ -247,12 +247,13 @@ the path exists and is non-empty without a matching marker, stop as `blocked`;
 do not delete contents, clear cookies, copy credentials, or adopt the profile
 implicitly.
 
-The runner performs one non-submitting visible authentication preflight for the
-owned context, selects and visibly verifies the requested model and effort, and
-submits each authorized prompt at most once. Capture-only runs using an existing
-conversation URL use a read-only preflight and do not require the composer. After
-the configured capture delay, the runner opens the owned profile directly at the
-canonical conversation URL, then uses one bounded 15-second window for navigation,
+The runner performs one non-submitting authentication and challenge preflight for
+the owned context, then checks composer readiness on each review page while
+selecting and visibly verifying the requested model and effort. It submits each
+authorized prompt at most once. Capture-only runs using an existing conversation
+URL use a read-only preflight and do not require the composer. After the configured
+capture delay, the runner navigates a page in the owned authenticated context to
+the canonical conversation URL, then uses one bounded 15-second window for navigation,
 page stabilization, and visible assistant-output capture before writing
 `response.md` plus `result.json`.
 
@@ -262,8 +263,9 @@ require a stable final turn: capture readiness only requires the same visible
 assistant id/text twice and, after a new submission, an assistant turn following
 that submitted user turn. Partial, planning-only,
 interrupted, and empty output are valid capture outcomes; if no assistant output
-is visible, record the transaction as incomplete rather than a successful
-capture. `capture_interval_ms` records the configured delay, and
+is visible, record the transaction as incomplete, write `no assistant output` to
+`response.md`, and set `no_assistant_output_visible: true`. `capture_interval_ms`
+records the configured delay, and
 `completion: "captured"` identifies a persisted capture transaction, not a
 complete or semantically validated response.
 
@@ -286,7 +288,8 @@ browser. Then keep the same transaction boundary: call the CLI module's
 `runReviewBatch({ attached, reviews, outputDir, projectKey, repository })` from
 the Node controller. The batch API defaults to the standard 300-second capture
 delay and sequential mode; pass `reopenIntervalMs` and `mode: "parallel"` to
-override those defaults. The Node controller must supply validated `projectKey` and
+override those defaults. The batch API and transaction default to raw delayed
+capture; semantic completion validation is an explicit opt-in. The Node controller must supply validated `projectKey` and
 `repository`; the attached browser context cannot establish repository identity
 safely. The standalone CLI validates each review's repository, full commit SHA,
 and pinned URLs. The standalone CLI derives the project key from each validated
@@ -319,9 +322,11 @@ accepts a manifest:
 
 Pass it as `--batch-file <reviews.json>` instead of the single-review flags.
 Use `--mode sequential` (the default) to settle each manifest entry before
-starting the next. Use `--mode parallel` to dispatch entries in manifest order without waiting
-for generation: the first entry is dispatched immediately and later entries
-follow after a short pacing gap (currently three seconds). For the two-model
+starting the next. Use `--mode parallel` to prepare and dispatch entries in
+manifest order without waiting for generation: the first entry is dispatched
+immediately and each later entry starts preparation after the preceding send
+action returns and a short pacing gap (currently three seconds). A pre-dispatch
+failure releases the next entry without marking a send as attempted. For the two-model
 case, `GPT-5.6-Sol` at `High` is dispatched first, followed by `GPT-6` or
 `GPT-6.2` at `High`. Parallel mode does not create replacement conversations,
 resubmit requests, or switch profiles or browser contexts. Capture operations
@@ -372,9 +377,9 @@ SHA, and pinned review URL provenance.
   an explicit CDP endpoint
   exposes multiple browser contexts, `--context-index` is required; the runner
   never silently chooses context `0`.
-  Launch-owned TCP-CDP mode waits for exactly one bootstrap page; zero pages
-  time out and multiple pages fail closed as ambiguous instead of opening a
-  second review tab.
+  Launch-owned TCP-CDP mode waits for a bootstrap page. It prefers the supplied
+  initial URL, then a ChatGPT page, then the first page in the owned context;
+  review transactions create their own tabs from that context.
 
 Model-menu interaction uses a five-second UI action/transition timeout. Initial
 model-menu opening remains ten seconds. The capture interval is independent of
@@ -547,8 +552,8 @@ retry a bloated request.
 
 ### 5. Capture the visible response
 
-The runner waits for `--reopen-interval` seconds, then reopens the owned profile
-directly at the existing conversation URL containing the response. It waits up
+The runner waits for `--reopen-interval` seconds, then navigates a page in the
+owned profile directly to the existing conversation URL containing the response. It waits up
 to 15 seconds for the page to load and stabilize, then copies whatever assistant
 output is visible. A valid thread URL is required; if none is available, record
 an incomplete capture without reopening ChatGPT home.

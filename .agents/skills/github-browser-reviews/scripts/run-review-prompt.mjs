@@ -41,19 +41,15 @@ function withFailureScope(error, failureScope) {
     wrapped.visibleEvidence = error.visibleEvidence || null;
     wrapped.code = error.code;
     wrapped.interruptionSnapshot = error.interruptionSnapshot;
+    wrapped.promptDiagnostic = error.promptDiagnostic;
   }
   return wrapped;
 }
 function normalizeComposerText(value) {
-  return value
-    .normalize("NFKC")
-    .replace(/[\u200B-\u200D\uFEFF]/g, "")
-    .replace(/\u00A0/g, " ")
-    .replace(/\s+/g, " ")
-    .trim();
+  return value.normalize("NFC").replace(/\r\n?/g, "\n").replace(/\n+$/g, "");
 }
 function normalizePromptText(value) {
-  return normalizeComposerText(value).replace(/\s*`n\s*/g, "`n");
+  return normalizeComposerText(value);
 }
 function normalizePromptForTurnComparison(value) {
   return normalizePromptText(value).replace(/\s*([:;,])\s*/g, "$1");
@@ -210,7 +206,22 @@ export async function preflightAuthenticatedContext(context, existingPage = null
   const ownsPage = !existingPage;
   try {
     page = existingPage || await context.newPage();
-    await openChatGPT(page);
+    if (!page.url().startsWith("https://chatgpt.com/")) {
+      await page.goto(CHATGPT_URL, { timeout: COMPOSER_READINESS_TIMEOUT_MS });
+    }
+    const evidence = await captureVisibleEvidence(page);
+    if (evidence?.challengeDetected) {
+      const error = new ReviewPromptError("ChatGPT challenge page blocked the authenticated profile", "shared_context");
+      error.code = "CHATGPT_CHALLENGE";
+      error.visibleEvidence = evidence;
+      throw error;
+    }
+    if (evidence?.loginVisible) {
+      const error = new ReviewPromptError("ChatGPT authentication is required for the dedicated profile", "shared_context");
+      error.code = "AUTHENTICATION_REQUIRED";
+      error.visibleEvidence = evidence;
+      throw error;
+    }
   } catch (error) {
     failure = withFailureScope(error, "shared_context");
   }
@@ -268,7 +279,7 @@ export async function openReviewTab(context, { conversationUrl = null } = {}) {
     if (conversationUrl) {
       await navigateToConversation(page, conversationUrl);
     } else {
-      await openChatGPT(page);
+      await page.goto(CHATGPT_URL, { timeout: COMPOSER_READINESS_TIMEOUT_MS });
     }
     return page;
   } catch (error) {
@@ -724,6 +735,19 @@ export async function isPromptVisibleInComposer(composer, prompt) {
   return normalizePromptText(await composer.innerText()) === expectedPrompt;
 }
 
+async function createPromptMismatchError(composer, prompt) {
+  const observedText = await composer.inputValue().catch(async () => composer.innerText());
+  const observed = normalizePromptText(observedText);
+  const error = new Error("Composer text did not match the requested prompt after filling");
+  error.code = "COMPOSER_TEXT_MISMATCH";
+  error.promptDiagnostic = {
+    expectedLength: normalizePromptText(prompt).length,
+    observedLength: observed.length,
+    observedEmpty: observed.length === 0,
+  };
+  return error;
+}
+
 async function readCompletionSnapshot(page, { includeText } = {}) {
   const initialUrl = page.url();
   const stopButton = page.getByRole("button", { name: /^(Stop generating|Stop response)$/i }).first();
@@ -1016,21 +1040,16 @@ export function isResponseContentReady(response) {
   return !planningOnly && concreteOutcome;
 }
 
-export async function submitPrompt(page, composer, prompt, { beforeSubmit, signal } = {}) {
+export async function submitPrompt(page, composer, prompt, { beforeSubmit, afterDispatchAttempt, signal } = {}) {
   throwIfAborted(signal);
   await composer.fill(prompt, { timeout: UI_ACTION_TIMEOUT_MS });
-  if (typeof page.waitForTimeout === "function") await page.waitForTimeout(100);
-
+  const settleDeadline = Date.now() + 2000;
+  while (!(await isPromptVisibleInComposer(composer, prompt)) && Date.now() < settleDeadline) {
+    if (typeof page.waitForTimeout !== "function") break;
+    await page.waitForTimeout(Math.min(SUBMISSION_ACK_POLL_MS, settleDeadline - Date.now()));
+  }
   if (!(await isPromptVisibleInComposer(composer, prompt))) {
-    const observed = normalizePromptText(await composer.inputValue().catch(async () => composer.innerText()));
-    const error = new Error("Composer text did not match the requested prompt after filling");
-    error.code = "COMPOSER_TEXT_MISMATCH";
-    error.promptDiagnostic = {
-      expectedLength: normalizePromptText(prompt).length,
-      observedLength: observed.length,
-      observedEmpty: observed.length === 0,
-    };
-    throw error;
+    throw await createPromptMismatchError(composer, prompt);
   }
 
   const sendButton = page.getByRole("button", { name: /^(Send|Send message|Submit)$/i }).first();
@@ -1042,13 +1061,23 @@ export async function submitPrompt(page, composer, prompt, { beforeSubmit, signa
     if (sendButtonVisible) {
       if (beforeSubmit) await beforeSubmit();
       throwIfAborted(signal);
+      if (!(await isPromptVisibleInComposer(composer, prompt))) throw await createPromptMismatchError(composer, prompt);
       dispatchState = "possibly_dispatched";
-      await sendButton.click({ timeout: UI_ACTION_TIMEOUT_MS });
+      try {
+        await sendButton.click({ timeout: UI_ACTION_TIMEOUT_MS });
+      } finally {
+        await afterDispatchAttempt?.();
+      }
     } else {
       if (beforeSubmit) await beforeSubmit();
       throwIfAborted(signal);
+      if (!(await isPromptVisibleInComposer(composer, prompt))) throw await createPromptMismatchError(composer, prompt);
       dispatchState = "possibly_dispatched";
-      await composer.press("Enter", { timeout: UI_ACTION_TIMEOUT_MS });
+      try {
+        await composer.press("Enter", { timeout: UI_ACTION_TIMEOUT_MS });
+      } finally {
+        await afterDispatchAttempt?.();
+      }
     }
   } catch (error) {
     error.submissionAttempted = dispatchState !== "not_dispatched";
@@ -1533,7 +1562,7 @@ export async function waitForExistingReviewCompletion(page, {
   };
 }
 
-export async function runReviewPrompt(page, { beforeSubmit, model, effort, prompt, signal, onModelVerified, dispatchGate }) {
+export async function runReviewPrompt(page, { beforeSubmit, afterDispatchAttempt, model, effort, prompt, signal, onModelVerified, dispatchGate }) {
   assertPrompt(prompt);
   throwIfAborted(signal);
   await dispatchGate?.beforePreparation?.();
@@ -1549,7 +1578,7 @@ export async function runReviewPrompt(page, { beforeSubmit, model, effort, promp
   let submission;
   try {
     throwIfAborted(signal);
-    submission = await submitPrompt(page, composer, prompt, { beforeSubmit, signal });
+    submission = await submitPrompt(page, composer, prompt, { beforeSubmit, afterDispatchAttempt, signal });
   } catch (error) {
     error.reviewBaseline = baseline;
     error.submissionAttempted = error.submissionAttempted === true;
@@ -1595,10 +1624,6 @@ export async function runReviewPromptInNewTab(context, options = {}) {
   const ownsPage = !options.reviewPage;
   const page = options.reviewPage || await openReviewTab(context, { conversationUrl: existingConversationUrl });
   try {
-    if (!ownsPage && !options.existingConversationUrl) {
-      await page.goto(CHATGPT_URL, { timeout: COMPOSER_READINESS_TIMEOUT_MS });
-    }
-    if (!ownsPage && !options.existingConversationUrl) await openChatGPT(page);
     if (existingConversationUrl) {
       if (!options.reopenPage && !matchesConversationUrl(readPageUrl(page), existingConversationUrl)) {
         await navigateToConversation(page, existingConversationUrl);

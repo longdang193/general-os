@@ -387,6 +387,8 @@ export function createResult(options) {
     response_path: null,
     partial_response_path: null,
     response_capture: "none",
+    capture_status: "not_started",
+    no_assistant_output_visible: false,
     cleanup_status: "not_started",
     cleanup_warning: null,
     response_cleanup_warning: null,
@@ -1168,6 +1170,7 @@ export function markCleanupFailure(result, cleanupReason) {
 }
 
 export async function runReviewTransaction(context, options) {
+  options = { captureMode: true, ...(options || {}) };
   const hasExistingConversationUrl = Object.prototype.hasOwnProperty.call(options || {}, "existingConversationUrl")
     && options.existingConversationUrl !== undefined;
   options = hasExistingConversationUrl
@@ -1251,6 +1254,21 @@ export async function runReviewTransaction(context, options) {
     return acceptedSnapshot;
   };
 
+  const persistNoAssistantOutput = async () => {
+    if (!outputDir || result.response_path) return;
+    const previousStage = stage;
+    stage = "artifacts";
+    try {
+      await writeResponse(join(outputDir, "response.md"), "no assistant output\n");
+    } catch (error) {
+      throw error;
+    }
+    stage = previousStage;
+    result.response_path = "response.md";
+    result.capture_status = "incomplete";
+    result.no_assistant_output_visible = true;
+  };
+
   const persistSnapshot = async (snapshot) => {
     if (!snapshot) return;
     recordVisibleConversation(result, snapshot);
@@ -1320,19 +1338,25 @@ export async function runReviewTransaction(context, options) {
       }
     } else {
       runPromptOptions.dispatchGate = options.dispatchGate;
+      runPromptOptions.afterDispatchAttempt = async () => {
+        await options.dispatchGate?.afterDispatchAttempt?.();
+      };
       runPromptOptions.onModelVerified = async ({ model, effort }) => {
         result.model_verified = model;
         result.effort_verified = effort;
         stage = "prompt_entry";
-        await persist();
+        try {
+          await persist();
+        } catch (error) {
+          stage = "artifacts";
+          throw error;
+        }
       };
       runPromptOptions.beforeSubmit = async () => {
         stage = "submission";
-        if (options.dispatchGate?.beforeDispatch) await options.dispatchGate.beforeDispatch();
         result.submission_attempted = true;
         result.submission = "attempted";
         result.dispatch_state = "possibly_dispatched";
-        dispatchState = "possibly_dispatched";
         try {
           await persist();
         } catch (error) {
@@ -1425,12 +1449,22 @@ export async function runReviewTransaction(context, options) {
       });
     }
     if (captureMode && !visibleAssistantCaptured) {
+      result.capture_status = "incomplete";
+      const visibleAssistantText = completionSnapshot?.assistantText || completionSnapshot?.response || "";
+      if (!visibleAssistantText.trim()) {
+        await persistNoAssistantOutput();
+        result.failure_reason = appendFailureReason(result.failure_reason, "No visible assistant output was captured");
+      } else {
+        result.no_assistant_output_visible = false;
+        result.failure_reason = appendFailureReason(result.failure_reason, "Visible assistant output could not be associated with the submitted turn");
+      }
       result.status = "incomplete";
       result.failure_scope = "review";
       result.failure_stage = "completion";
       result.failure_reason = appendFailureReason(result.failure_reason, completion.failureReason);
-      result.failure_reason = appendFailureReason(result.failure_reason, "No visible assistant output was captured");
     } else if (captureMode) {
+      result.capture_status = "captured";
+      result.no_assistant_output_visible = false;
       result.status = "completed";
       result.failure_scope = null;
       result.failure_stage = null;
@@ -1469,9 +1503,14 @@ export async function runReviewTransaction(context, options) {
   } catch (error) {
     const transactionFailureReason = errorMessage(error);
     if (error?.code === "MODEL_SELECTOR_NOT_READY") stage = "readiness";
+    if (error?.code === "COMPOSER_TEXT_MISMATCH") stage = "prompt_entry";
     dispatchState = error.dispatchState
       || (error.submissionAttempted || (stage === "submission" && result.submission_attempted) ? "possibly_dispatched" : dispatchState);
     result.dispatch_state = dispatchState;
+    result.submission_attempted = dispatchState !== "not_dispatched";
+    if (dispatchState === "not_dispatched") result.submission = "not_started";
+    else if (result.submission !== "acknowledged") result.submission = "ambiguous";
+    if (dispatchState === "not_dispatched") options.dispatchGate?.settled?.();
     result.failure_code = error?.code || result.failure_code || null;
     if (error?.promptDiagnostic) result.prompt_entry_diagnostic = error.promptDiagnostic;
     if (error.visibleEvidence) result.visible_evidence = error.visibleEvidence;
@@ -1502,6 +1541,62 @@ export async function runReviewTransaction(context, options) {
       if (!options.existingConversationUrl) {
         result.conversation_url ||= baseline?.conversationUrl || null;
         result.conversation_id ||= baseline?.conversationId || null;
+      }
+      const captureConversationUrl = result.last_visible_conversation_url || currentUrl;
+      const captureConversationId = extractConversationIdentity(captureConversationUrl || "");
+      if (captureMode
+        && stage === "submission"
+        && dispatchState !== "not_dispatched"
+        && captureConversationId
+        && !captureConversationId.startsWith("local-chatgpt:")
+        && baseline) {
+        try {
+          stage = "completion";
+          result.completion = "waiting";
+          await persist();
+          const capture = await captureReviewResponse(page, {
+            intervalMs: options.reopenIntervalMs,
+            conversationUrl: captureConversationUrl,
+            submittedPrompt: baseline.submittedPrompt,
+            submittedUserTurnId: baseline.submittedUserTurnId,
+            reopenPage: options.reopenPage,
+            captureLock: options.captureLock,
+            onSnapshot: persistSnapshot,
+            signal: options.abortSignal,
+          });
+          page = capture.page || page;
+          if (capture.checkpointAccepted && capture.response?.trim()) {
+            stage = "artifacts";
+            await persistResponse(capture.response, { authoritative: true, snapshot: capture });
+            stage = "completion";
+            result.completion = "captured";
+            result.capture_status = "captured";
+            result.status = "completed";
+            result.failure_scope = null;
+            result.failure_stage = null;
+            result.failure_reason = null;
+            recoveredCompletionSettled = true;
+          } else {
+            result.completion = "incomplete";
+            result.capture_status = "incomplete";
+            if (capture.failureReason === "No visible assistant response was available") {
+              await persistNoAssistantOutput();
+            }
+            result.failure_scope = "review";
+            result.failure_stage = "completion";
+            result.failure_reason = appendFailureReason(
+              result.failure_reason || transactionFailureReason,
+              capture.failureReason || "No visible assistant output was captured after ambiguous dispatch",
+            );
+          }
+        } catch (captureError) {
+          result.completion = "incomplete";
+          result.capture_status = "incomplete";
+          result.failure_reason = appendFailureReason(
+            result.failure_reason || transactionFailureReason,
+            `ambiguous-dispatch capture failed: ${errorMessage(captureError)}`,
+          );
+        }
       }
       if (!captureMode
         && error.code !== "REVIEW_INTERRUPTED"
@@ -1597,7 +1692,7 @@ export async function runReviewTransaction(context, options) {
       );
     }
     if (result.status !== "completed") {
-      result.status = ["artifacts", "readiness", "selection"].includes(stage) ? "blocked" : "incomplete";
+      result.status = ["artifacts", "readiness", "selection", "prompt_entry"].includes(stage) ? "blocked" : "incomplete";
     }
     if (result.status !== "completed" && !recoveredCompletionSettled) {
       result.failure_scope = options.reviewPage && isPageClosed(page)
@@ -1673,31 +1768,33 @@ function createCaptureLock() {
 }
 
 function createParallelDispatchGate(staggerMs = 3000) {
-  let firstDispatchedAt = null;
-  let resolveFirstDispatched;
-  let resolveFirstSettled;
-  const firstDispatched = new Promise((resolve) => { resolveFirstDispatched = resolve; });
-  const firstSettled = new Promise((resolve) => { resolveFirstSettled = resolve; });
-  const waitForSlot = async (index) => {
-    if (index === 0) return;
-    await Promise.race([firstDispatched, firstSettled]);
-    const anchor = firstDispatchedAt || Date.now();
-    const remaining = anchor + staggerMs - Date.now();
-    if (remaining > 0) await new Promise((resolve) => setTimeout(resolve, remaining));
-  };
+  let dispatchTail = Promise.resolve();
+  let previousDispatchAt = null;
 
   return {
     for(index) {
+      const previousSlot = dispatchTail;
+      let releaseSlot;
+      dispatchTail = new Promise((resolve) => { releaseSlot = resolve; });
+      let released = false;
+      const release = () => {
+        if (released) return;
+        released = true;
+        releaseSlot();
+      };
       return {
-        beforePreparation: () => waitForSlot(index),
-        beforeDispatch: async () => {
-          if (index === 0) {
-            firstDispatchedAt = Date.now();
-            resolveFirstDispatched();
-          }
+        beforePreparation: async () => {
+          await previousSlot;
+          if (previousDispatchAt === null) return;
+          const remaining = previousDispatchAt + staggerMs - Date.now();
+          if (remaining > 0) await new Promise((resolve) => setTimeout(resolve, remaining));
+        },
+        afterDispatchAttempt: () => {
+          previousDispatchAt = Date.now();
+          release();
         },
         settled: () => {
-          if (index === 0) resolveFirstSettled();
+          release();
         },
       };
     },
@@ -1709,7 +1806,7 @@ function hasClosedContextEvidence(result) {
   return /(?:browser|context|target|page).*(?:closed|close|disconnect)|(?:closed|close|disconnect).*(?:browser|context|target|page)/i.test(evidence);
 }
 
-export async function runReviewBatch({ attached, outputDir, reviews, projectKey, repository, abortSignal, reopenPage, reopenIntervalMs = 300_000, captureMode = false, mode = "sequential", runTransaction = runReviewTransaction, closeContextFn = closeContext }) {
+export async function runReviewBatch({ attached, outputDir, reviews, projectKey, repository, abortSignal, reopenPage, reopenIntervalMs = 300_000, captureMode = true, mode = "sequential", runTransaction = runReviewTransaction, closeContextFn = closeContext }) {
   const results = [];
   let cleanupError;
   let requestedCount = reviews?.length || 0;
@@ -1925,7 +2022,7 @@ export async function main(argv, dependencies = {}) {
     ...options,
     projectKey: options.projectKey || projectKeys[0],
     repository: reviews[0].repository,
-    initialUrl: captureOnly ? undefined : reviews.length === 1 ? reviews[0].existingConversationUrl : undefined,
+    initialUrl: reviews.length === 1 ? reviews[0].existingConversationUrl : undefined,
     captureOnly,
   };
 
