@@ -41,9 +41,9 @@ that the review inspected local state.
    GitHub without mutation. If publication is needed, commit or push only
    after the owning Git disposition workflow establishes separate explicit
    authority; this review skill never grants publication authority.
-3. **Revision invariant:** Give the reviewer an exact branch or commit and an
-   exact file URL. The review request must include the file path or GitHub file URL.
-   Pin URLs to a commit when reproducibility matters.
+3. **Revision invariant:** Resolve any requested branch to its current full
+   commit SHA before preparing the review. Give the reviewer that exact SHA and
+   a commit-pinned file URL; mutable branch URLs do not satisfy runner provenance.
 4. **Browser invariant:** Prefer the standalone automatic dedicated TCP-CDP
    runner as the primary execution path. It launches only the repository-bound
    Chrome profile, attaches over TCP CDP, and invokes `@GitHub` through the
@@ -163,7 +163,7 @@ snippet; page evaluation cannot resolve workspace modules. Load them through
 the runner's file-backed entry point instead:
 
 ```js
-import { runReviewPromptInNewTab } from "./.agents/skills/github-browser-reviews/scripts/run-review-prompt.mjs";
+import { runReviewPromptInNewTab } from "<loaded-skill-directory>/scripts/run-review-prompt.mjs";
 
 const { page } = await runReviewPromptInNewTab(context, {
   model: "GPT-6",
@@ -187,12 +187,14 @@ context cannot be created or attached, report `incomplete` or `blocked`; do not
 replace the helper with hidden DOM or network-state inspection. Prompt submission remains gated by the explicit user authorization required by this
 skill.
 
+Resolve the loaded skill directory once and set `SKILL_DIR` to that absolute
+path; centrally deployed skills may not exist under the current repository.
 For a standalone, repeatable Node invocation, use the ESM CLI entrypoint rather
 than evaluating the `.mjs` module as a browser VM script. The primary mode
 launches visible Chrome with TCP CDP and a dedicated authenticated profile:
 
 ```bash
-node .agents/skills/github-browser-reviews/scripts/run-review-prompt-cli.mjs \
+node "$SKILL_DIR/scripts/run-review-prompt-cli.mjs" \
   --launch-cdp \
   --user-data-dir ~/.codex/profiles/github-review/<project> \
   --project-key <owner-repository> \
@@ -249,8 +251,14 @@ implicitly.
 
 The runner performs one non-submitting authentication and challenge preflight for
 the owned context, then checks composer readiness on each review page while
-selecting and visibly verifying the requested model and effort. It submits each
-authorized prompt at most once. Capture-only runs using an existing conversation
+selecting and visibly verifying the requested model and effort. A successful
+fill and nonempty composer precede one Send action; the control uses the runner's
+bounded click timeout to become actionable. The runner does not require exact
+rendered-text equality and never retries a send. A brief structural
+acknowledgement may confirm dispatch; if it is unavailable, the transaction
+remains ambiguous and continues to its scheduled capture. Fresh-thread capture
+also requires a visible user turn added after submission, without matching its
+text to the prompt. Capture-only runs using an existing conversation
 URL use a read-only preflight and do not require the composer. After the configured
 capture delay, the runner navigates a page in the owned authenticated context to
 the canonical conversation URL, then uses one bounded 15-second window for navigation,
@@ -259,9 +267,11 @@ page stabilization, and visible assistant-output capture before writing
 
 This capture path intentionally does not verify response completeness, terminal
 markers, revision evidence, review outcome, or semantic quality. It does not
-require a stable final turn: capture readiness only requires the same visible
-assistant id/text twice and, after a new submission, an assistant turn following
-that submitted user turn. Partial, planning-only,
+require a stable final turn: two matching visible assistant id/text samples
+permit early capture; at the deadline, use the latest route-verified output,
+subject to conversation identity. A fresh review uses its own tab and thread, so
+capture does not repeat full-prompt matching against the rendered conversation.
+Read-only capture of an existing thread remains bound to its supplied URL. Partial, planning-only,
 interrupted, and empty output are valid capture outcomes; if no assistant output
 is visible, record the transaction as incomplete, write `no assistant output` to
 `response.md`, and set `no_assistant_output_visible: true`. `capture_interval_ms`
@@ -324,12 +334,14 @@ Pass it as `--batch-file <reviews.json>` instead of the single-review flags.
 Use `--mode sequential` (the default) to settle each manifest entry before
 starting the next. Use `--mode parallel` to prepare and dispatch entries in
 manifest order without waiting for generation: the first entry is dispatched
-immediately and each later entry begins model selection after the preceding
-submitted user turn is visible and a short pacing gap (currently three seconds).
+immediately and each later entry begins model selection after the preceding send
+action returns and a short pacing gap (currently three seconds).
 Composer readiness is established independently for each tab before waiting for
-the model-selection slot. A confirmed shared-context failure or ambiguous send
-stops later dispatches. A pre-dispatch review-scoped failure releases the next
-entry without marking a send as attempted. For the two-model
+the model-selection slot. The next slot does not wait for full-prompt
+reconstruction or generation. A failed Send attempt is classified before the
+next slot is released; a shared-context failure stops later dispatches. A
+review-scoped failure stays with that transaction, and independent authorized
+reviews may continue after its capture attempt and cleanup. For the two-model
 case, `GPT-5.6-Sol` at `High` is dispatched first, followed by `GPT-6` or
 `GPT-6.2` at `High`. Parallel mode does not create replacement conversations,
 resubmit requests, or switch profiles or browser contexts. Capture operations
@@ -350,11 +362,11 @@ mode holds an exclusive
  ownership stays blocked for operator-confirmed recovery; the runner never
  deletes a stale lock based only on a PID, timestamp, or profile path, and
   release removes only the current lease token. Normal SIGINT/SIGTERM cleanup
- makes a best-effort release when ownership remains provable. Selection and page-local failures carry an explicit scope. A clean,
- definitely pre-dispatch review-scoped failure may let the batch continue to
- the next already-authorized model; a closed/disconnected page or browser,
- missing or unknown dispatch evidence, or any cleanup warning stops the shared
- batch. A missing or transient model option is not proof of unavailability,
+makes a best-effort release when ownership remains provable. Selection and page-local failures carry an explicit scope. A clean,
+review-scoped failure may let the batch continue to the next already-authorized
+model after its capture attempt and cleanup; an ambiguous send is never retried.
+A closed/disconnected page or browser, unknown shared-context health, or any
+cleanup warning stops the shared batch. A missing or transient model option is not proof of unavailability,
  and the failed review is never silently switched to another model.
  Do not add a keep-open flag
  or a second browser lifecycle owner. A newly created tab that does not reach the
@@ -561,9 +573,10 @@ to 15 seconds for the page to load and stabilize, then copies whatever assistant
 output is visible. A valid thread URL is required; if none is available, record
 an incomplete capture without reopening ChatGPT home.
 Treat `local-chatgpt:` route IDs as provisional; promote a later canonical
-`/c/<id>` route before reopening only after the submitted prompt or user-turn
-evidence is visible on that route. If that evidence is unavailable, record an
-`incomplete` capture rather than reopening a guessed or provisional destination.
+`/c/<id>` route from the owned fresh review tab before reopening. Do not use a
+provisional route, ChatGPT home, or an unrelated thread as the capture URL. If no
+canonical route is discovered, record an `incomplete` capture rather than
+reopening a guessed destination.
 It does not verify completeness, terminal markers, revision evidence, review
 outcome, or semantic quality. Treat the captured text as raw model output. If no
 assistant output is visible, record an incomplete capture. If the reopened page
@@ -591,7 +604,9 @@ delay; a partial response is not a reason to submit again.
 Before reporting success, record:
 
 - repository, intended branch, and exact commit;
-- successful push evidence and the reviewed file URL;
+- evidence that the exact reviewed revision is reachable on GitHub and its
+  pinned reviewed URL; include push evidence only when separate publication
+  was required and authorized;
 - read-only scope, stable context identifier, and review question;
 - the copied response and capture interval;
 - any skipped checks or unavailable access.

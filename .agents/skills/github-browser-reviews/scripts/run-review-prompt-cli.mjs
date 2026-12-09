@@ -1129,7 +1129,7 @@ async function isContextHealthy(context) {
 async function classifyFailureScope(stage, error, context) {
   if (!(await isContextHealthy(context))) return "shared_context";
   if (error?.failureScope) return error.failureScope;
-  if (/(?:browser|context|target).*(?:closed|close|disconnect)|(?:closed|close|disconnect).*(?:browser|context|target)/i.test(errorMessage(error))) {
+  if (/(?:browser|context|target|page).*(?:closed|close|disconnect)|(?:closed|close|disconnect).*(?:browser|context|target|page)/i.test(errorMessage(error))) {
     return "shared_context";
   }
   if (stage === "selection" || stage === "readiness") return "review";
@@ -1398,6 +1398,7 @@ export async function runReviewTransaction(context, options) {
         intervalMs: options.reopenIntervalMs,
         captureDueAt: review.dispatchAt ? review.dispatchAt + options.reopenIntervalMs : null,
         freshConversation: !existingConversationCapture,
+        baselineUserTurnCount: existingConversationCapture ? null : review.submittedUserTurnCountBaseline,
         conversationUrl: options.existingConversationUrl || result.last_visible_conversation_url || review.currentUrl || result.conversation_url || page.url(),
         submittedPrompt: existingConversationCapture ? review.submittedPrompt : null,
         submittedUserTurnId: existingConversationCapture ? review.submittedUserTurnId : null,
@@ -1509,6 +1510,10 @@ export async function runReviewTransaction(context, options) {
     }
   } catch (error) {
     const transactionFailureReason = errorMessage(error);
+    if (error?.reviewPage) {
+      page = error.reviewPage;
+      reviewBaseline = error.reviewBaseline;
+    }
     if (error?.code === "MODEL_SELECTOR_NOT_READY") stage = "readiness";
     if (error?.code === "COMPOSER_EMPTY" || error?.code === "SEND_NOT_READY") stage = "prompt_entry";
     dispatchState = error.dispatchState
@@ -1517,14 +1522,18 @@ export async function runReviewTransaction(context, options) {
     result.submission_attempted = dispatchState !== "not_dispatched";
     if (dispatchState === "not_dispatched") result.submission = "not_started";
     else if (result.submission !== "acknowledged") result.submission = "ambiguous";
-    if (dispatchState === "not_dispatched") options.dispatchGate?.settled?.();
+    if (dispatchState === "not_dispatched") {
+      await options.dispatchGate?.settled?.();
+    } else if (stage === "submission") {
+      result.failure_scope = isPageClosed(page)
+        ? "shared_context"
+        : await classifyFailureScope(stage, error, context);
+      if (result.failure_scope === "shared_context") options.dispatchGate?.stop?.();
+      await options.dispatchGate?.afterDispatchAttempt?.();
+    }
     result.failure_code = error?.code || result.failure_code || null;
     if (error?.promptDiagnostic) result.prompt_entry_diagnostic = error.promptDiagnostic;
     if (error.visibleEvidence) result.visible_evidence = error.visibleEvidence;
-    if (error?.reviewPage) {
-      page = error.reviewPage;
-      reviewBaseline = error.reviewBaseline;
-    }
     if (error?.interruptionSnapshot) {
       const interruptionSnapshot = error.interruptionSnapshot;
       const interruptionConversationId = extractConversationIdentity(interruptionSnapshot.currentUrl || "");
@@ -1562,6 +1571,7 @@ export async function runReviewTransaction(context, options) {
             intervalMs: options.reopenIntervalMs,
             captureDueAt: baseline.dispatchAt ? baseline.dispatchAt + options.reopenIntervalMs : null,
             freshConversation: true,
+            baselineUserTurnCount: baseline.userTurnCountBaseline,
             conversationUrl: captureConversationUrl,
             reopenPage: options.reopenPage,
             captureLock: options.captureLock,
@@ -1892,7 +1902,6 @@ export async function runReviewBatch({ attached, outputDir, reviews, projectKey,
           const mayContinueAfterIsolatedReviewFailure = result.status !== "completed"
           && result.failure_scope === "review"
           && !hasClosedContextEvidence(result)
-          && result.dispatch_state !== "possibly_dispatched"
           && result.cleanup_status === "completed"
           && result.cleanup_warning == null;
         if (result.status !== "completed" && !mayContinueAfterIsolatedReviewFailure) {
