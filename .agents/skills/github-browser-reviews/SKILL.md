@@ -257,8 +257,8 @@ bounded click timeout to become actionable. The runner does not require exact
 rendered-text equality and never retries a send. A brief structural
 acknowledgement may confirm dispatch; if it is unavailable, the transaction
 remains ambiguous and continues to its scheduled capture. Fresh-thread capture
-also requires a visible user turn added after submission, without matching its
-text to the prompt. Capture-only runs using an existing conversation
+uses the canonical route from the owned tab as its conversation identity;
+capture does not require user-turn text or count matching. Capture-only runs using an existing conversation
 URL use a read-only preflight and do not require the composer. After the configured
 capture delay, the runner navigates a page in the owned authenticated context to
 the canonical conversation URL, then uses one bounded 15-second window for navigation,

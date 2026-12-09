@@ -615,12 +615,6 @@ async function readVisibleUserTurnCount(page) {
   }
 }
 
-async function hasNewUserTurnSince(page, baselineUserTurnCount) {
-  if (!Number.isInteger(baselineUserTurnCount) || baselineUserTurnCount < 0) return false;
-  const currentUserTurnCount = await readVisibleUserTurnCount(page);
-  return currentUserTurnCount !== null && currentUserTurnCount > baselineUserTurnCount;
-}
-
 async function hasStructuralSubmissionAcknowledgement(page, composer, baselineUserTurnCount, baselineConversationId) {
   const composerText = await readComposerText(composer).catch(() => null);
   if (composerText !== null && composerText.trim() === "") return true;
@@ -845,7 +839,6 @@ export async function captureReviewResponse(page, {
   captureDueAt = null,
   conversationUrl = null,
   freshConversation = false,
-  baselineUserTurnCount = null,
   submittedPrompt = null,
   submittedUserTurnId = null,
   reopenPage,
@@ -872,9 +865,7 @@ export async function captureReviewResponse(page, {
       && Boolean(expectedConversationId)
       && Boolean(interruptedSnapshot.conversationId)
       && interruptedSnapshot.conversationId === expectedConversationId;
-    const submittedTurnMatches = freshConversation
-      ? await hasNewUserTurnSince(page, baselineUserTurnCount)
-      : !submissionEvidenceAvailable
+    const submittedTurnMatches = freshConversation || !submissionEvidenceAvailable
       || await hasSubmittedTurnAssociation(page, submittedPrompt, submittedUserTurnId);
     const responseTurnObserved = conversationMatches
       && submittedTurnMatches
@@ -903,7 +894,6 @@ export async function captureReviewResponse(page, {
       const persistedIdentityIsCanonical = persistedConversationId
         && !isSyntheticConversationId(persistedConversationId);
       if (!candidateId || isSyntheticConversationId(candidateId) || persistedIdentityIsCanonical) return;
-      if (freshConversation && !await hasNewUserTurnSince(page, baselineUserTurnCount)) return;
       if (!freshConversation && (!submissionEvidenceAvailable || !await hasSubmittedTurnAssociation(
          page,
          submittedPrompt,
@@ -952,7 +942,7 @@ export async function captureReviewResponse(page, {
     let verifiedCurrentUrl = visibleCurrentUrl;
     let currentRouteMatchesSubmission = false;
     if (canonicalCurrentRoute
-      && (unresolvedCaptureIdentity || changedCanonicalRoute && !routeChangedAfterCaptureStarted)
+      && (unresolvedCaptureIdentity || changedCanonicalRoute && !routeChangedAfterCaptureStarted && !freshConversation)
       && (freshConversation || submissionEvidenceAvailable)) {
        const submittedTurnMatches = freshConversation || await hasSubmittedTurnAssociation(
          page,
@@ -997,23 +987,6 @@ export async function captureReviewResponse(page, {
       } catch (error) {
         if (!isNavigationTimeout(error)) throw error;
       }
-    }
-
-    if (freshConversation && !await hasNewUserTurnSince(capturePage, baselineUserTurnCount)) {
-      const snapshot = {
-        assistantMessageId: null,
-        assistantText: "",
-        assistantTurnCount: 0,
-        conversationId: extractConversationIdentity(readPageUrl(capturePage)),
-        currentUrl: readPageUrl(capturePage),
-        response: "",
-        responseTurnObserved: false,
-        stableSampleCount: 0,
-        checkpointAccepted: false,
-        failureReason: "Fresh conversation did not show a new user turn after submission",
-      };
-      if (onSnapshot) await onSnapshot(snapshot);
-      return { ...snapshot, status: "incomplete", page: capturePage };
     }
 
     const assistant = await waitForCapturePageReady(capturePage, captureConversationUrl, {
@@ -1103,12 +1076,9 @@ export async function submitPrompt(page, composer, prompt, {
   beforeSubmit,
   afterDispatchAttempt,
   signal,
-  baselineUserTurnCount: suppliedBaselineUserTurnCount,
 } = {}) {
   throwIfAborted(signal);
-  const baselineUserTurnCount = suppliedBaselineUserTurnCount === undefined
-    ? await readVisibleUserTurnCount(page)
-    : suppliedBaselineUserTurnCount;
+  const baselineUserTurnCount = await readVisibleUserTurnCount(page);
   const baselineConversationId = extractConversationIdentity(readPageUrl(page));
   await composer.fill(prompt, { timeout: UI_ACTION_TIMEOUT_MS });
   if (!(await readComposerText(composer)).trim()) throw await createEmptyComposerError(composer, prompt);
@@ -1165,7 +1135,6 @@ export async function submitPrompt(page, composer, prompt, {
   return {
     currentUrl,
     dispatchAt,
-    baselineUserTurnCount,
     conversationId: extractConversationIdentity(currentUrl),
     submissionConversationId: extractConversationIdentity(currentUrl),
     dispatchState: submissionAcknowledged ? "acknowledged" : "possibly_dispatched",
@@ -1624,7 +1593,6 @@ export async function runReviewPrompt(page, { beforeSubmit, afterDispatchAttempt
     conversationId: extractConversationIdentity(page.url()),
     conversationUrl: page.url(),
     submittedPrompt: normalizePromptText(prompt),
-    userTurnCountBaseline: await readVisibleUserTurnCount(page),
   };
   let submission;
   try {
@@ -1633,7 +1601,6 @@ export async function runReviewPrompt(page, { beforeSubmit, afterDispatchAttempt
       beforeSubmit,
       afterDispatchAttempt,
       signal,
-      baselineUserTurnCount: baseline.userTurnCountBaseline,
     });
   } catch (error) {
     error.reviewBaseline = { ...baseline, dispatchAt: error.dispatchAt || null };
@@ -1667,7 +1634,6 @@ export async function runReviewPrompt(page, { beforeSubmit, afterDispatchAttempt
       submissionConversationId: latestConversationId,
     } : {}),
     submittedUserTurnId,
-    submittedUserTurnCountBaseline: submission.baselineUserTurnCount,
     model,
     effort,
     promptSubmitted: true,
