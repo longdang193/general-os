@@ -45,7 +45,12 @@ function withFailureScope(error, failureScope) {
   return wrapped;
 }
 function normalizeComposerText(value) {
-  return value.replace(/\s+/g, " ").trim();
+  return value
+    .normalize("NFKC")
+    .replace(/[\u200B-\u200D\uFEFF]/g, "")
+    .replace(/\u00A0/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
 }
 function normalizePromptText(value) {
   return normalizeComposerText(value).replace(/\s*`n\s*/g, "`n");
@@ -1014,9 +1019,18 @@ export function isResponseContentReady(response) {
 export async function submitPrompt(page, composer, prompt, { beforeSubmit, signal } = {}) {
   throwIfAborted(signal);
   await composer.fill(prompt, { timeout: UI_ACTION_TIMEOUT_MS });
+  if (typeof page.waitForTimeout === "function") await page.waitForTimeout(100);
 
   if (!(await isPromptVisibleInComposer(composer, prompt))) {
-    throw new Error("Prompt was not visibly entered");
+    const observed = normalizePromptText(await composer.inputValue().catch(async () => composer.innerText()));
+    const error = new Error("Composer text did not match the requested prompt after filling");
+    error.code = "COMPOSER_TEXT_MISMATCH";
+    error.promptDiagnostic = {
+      expectedLength: normalizePromptText(prompt).length,
+      observedLength: observed.length,
+      observedEmpty: observed.length === 0,
+    };
+    throw error;
   }
 
   const sendButton = page.getByRole("button", { name: /^(Send|Send message|Submit)$/i }).first();
@@ -1081,10 +1095,11 @@ export async function submitPrompt(page, composer, prompt, { beforeSubmit, signa
   };
 }
 
-async function prepareReviewPrompt(page, { model, effort }) {
+async function prepareReviewPrompt(page, { model, effort, onModelVerified }) {
   const composer = await openChatGPT(page);
   try {
-    await selectReviewModel(page, { model, effort });
+    const verified = await selectReviewModel(page, { model, effort });
+    await onModelVerified?.(verified);
   } catch (error) {
     throw withFailureScope(error, "review");
   }
@@ -1518,10 +1533,11 @@ export async function waitForExistingReviewCompletion(page, {
   };
 }
 
-export async function runReviewPrompt(page, { beforeSubmit, model, effort, prompt, signal }) {
+export async function runReviewPrompt(page, { beforeSubmit, model, effort, prompt, signal, onModelVerified, dispatchGate }) {
   assertPrompt(prompt);
   throwIfAborted(signal);
-  const { composer } = await prepareReviewPrompt(page, { model, effort });
+  await dispatchGate?.beforePreparation?.();
+  const { composer } = await prepareReviewPrompt(page, { model, effort, onModelVerified });
   const baselineAssistant = await readVisibleAssistantMessage(page, { includeText: false });
   const baseline = {
     assistantMessageId: baselineAssistant.assistantMessageId,

@@ -1319,6 +1319,13 @@ export async function runReviewTransaction(context, options) {
         runPromptOptions.captureLock = options.captureLock;
       }
     } else {
+      runPromptOptions.dispatchGate = options.dispatchGate;
+      runPromptOptions.onModelVerified = async ({ model, effort }) => {
+        result.model_verified = model;
+        result.effort_verified = effort;
+        stage = "prompt_entry";
+        await persist();
+      };
       runPromptOptions.beforeSubmit = async () => {
         stage = "submission";
         if (options.dispatchGate?.beforeDispatch) await options.dispatchGate.beforeDispatch();
@@ -1466,6 +1473,7 @@ export async function runReviewTransaction(context, options) {
       || (error.submissionAttempted || (stage === "submission" && result.submission_attempted) ? "possibly_dispatched" : dispatchState);
     result.dispatch_state = dispatchState;
     result.failure_code = error?.code || result.failure_code || null;
+    if (error?.promptDiagnostic) result.prompt_entry_diagnostic = error.promptDiagnostic;
     if (error.visibleEvidence) result.visible_evidence = error.visibleEvidence;
     if (error?.reviewPage) {
       page = error.reviewPage;
@@ -1670,20 +1678,23 @@ function createParallelDispatchGate(staggerMs = 3000) {
   let resolveFirstSettled;
   const firstDispatched = new Promise((resolve) => { resolveFirstDispatched = resolve; });
   const firstSettled = new Promise((resolve) => { resolveFirstSettled = resolve; });
+  const waitForSlot = async (index) => {
+    if (index === 0) return;
+    await Promise.race([firstDispatched, firstSettled]);
+    const anchor = firstDispatchedAt || Date.now();
+    const remaining = anchor + staggerMs - Date.now();
+    if (remaining > 0) await new Promise((resolve) => setTimeout(resolve, remaining));
+  };
 
   return {
     for(index) {
       return {
+        beforePreparation: () => waitForSlot(index),
         beforeDispatch: async () => {
           if (index === 0) {
             firstDispatchedAt = Date.now();
             resolveFirstDispatched();
-            return;
           }
-          await Promise.race([firstDispatched, firstSettled]);
-          const anchor = firstDispatchedAt || Date.now();
-          const remaining = anchor + staggerMs - Date.now();
-          if (remaining > 0) await new Promise((resolve) => setTimeout(resolve, remaining));
         },
         settled: () => {
           if (index === 0) resolveFirstSettled();
