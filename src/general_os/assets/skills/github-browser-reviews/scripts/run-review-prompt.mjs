@@ -467,6 +467,7 @@ async function waitForCapturePageReady(page, conversationUrl, {
   const deadline = deadlineAt || Date.now() + CAPTURE_PAGE_READY_TIMEOUT_MS;
   let previousSample = null;
   let lastRouteVerifiedSample = null;
+  let lastRouteReadSample = null;
   let stableSampleCount = 0;
   const preserveLastSample = (error) => {
     if (!lastRouteVerifiedSample) return;
@@ -518,7 +519,8 @@ async function waitForCapturePageReady(page, conversationUrl, {
         if (lastRouteVerifiedSample && matchesConversationUrl(currentUrl, conversationUrl)) {
           return lastRouteVerifiedSample;
         }
-        return { assistantMessageId: null, assistantText: "", assistantTurnCount: 0, conversationMatches: false };
+        if (lastRouteReadSample && matchesConversationUrl(currentUrl, conversationUrl)) return lastRouteReadSample;
+        return { assistantMessageId: null, assistantText: "", assistantTurnCount: 0, conversationMatches: false, assistantTextObserved: false };
       }
       await waitForNextSample(remaining);
       continue;
@@ -530,10 +532,11 @@ async function waitForCapturePageReady(page, conversationUrl, {
     if (!sameConversation) {
       previousSample = null;
       lastRouteVerifiedSample = null;
+      lastRouteReadSample = null;
       stableSampleCount = 0;
       const remaining = deadline - Date.now();
       if (remaining <= 0 || typeof page.waitForTimeout !== "function") {
-        return { ...assistant, conversationMatches: false, responseTurnObserved: false, stableSampleCount };
+        return { ...assistant, conversationMatches: false, responseTurnObserved: false, stableSampleCount, assistantTextObserved: false };
       }
       await page.waitForTimeout(Math.min(CAPTURE_PAGE_POLL_MS, remaining));
       continue;
@@ -553,34 +556,26 @@ async function waitForCapturePageReady(page, conversationUrl, {
       && previousSample.assistantText === assistant.assistantText;
     stableSampleCount = sameSample ? stableSampleCount + 1 : 1;
     previousSample = assistant;
+    const routeSample = {
+      ...assistant,
+      conversationMatches: true,
+      responseTurnObserved,
+      stableSampleCount,
+      currentUrl,
+      assistantTextObserved: true,
+    };
+    lastRouteReadSample = routeSample;
     if (assistant.assistantText?.trim()) {
-      lastRouteVerifiedSample = {
-        ...assistant,
-        conversationMatches: true,
-        responseTurnObserved,
-        stableSampleCount,
-        currentUrl,
-      };
+      lastRouteVerifiedSample = routeSample;
     }
     if (responseTurnObserved && assistant.assistantMessageId
       && assistant.assistantText && stableSampleCount >= 2) {
-      return {
-        ...assistant,
-        conversationMatches: true,
-        responseTurnObserved: true,
-        stableSampleCount,
-      };
+      return { ...routeSample, responseTurnObserved: true };
     }
 
     const remaining = deadline - Date.now();
     if (remaining <= 0 || typeof page.waitForTimeout !== "function") {
-      return lastRouteVerifiedSample || {
-        ...assistant,
-        conversationMatches: true,
-        responseTurnObserved,
-        stableSampleCount,
-        currentUrl,
-      };
+      return lastRouteVerifiedSample || lastRouteReadSample || routeSample;
     }
     await waitForNextSample(remaining);
   }
@@ -968,6 +963,8 @@ export async function captureReviewResponse(page, {
         assistantTurnCount: 0,
         conversationId: currentConversationId,
         currentUrl: visibleCurrentUrl,
+        conversationMatches: false,
+        assistantTextObserved: false,
         response: "",
         responseTurnObserved: false,
         stableSampleCount: 0,
@@ -1010,6 +1007,8 @@ export async function captureReviewResponse(page, {
       assistantTurnCount: conversationMatches ? assistant.assistantTurnCount : 0,
       conversationId: extractConversationIdentity(currentUrl),
       currentUrl,
+      conversationMatches,
+      assistantTextObserved: conversationMatches && assistant.assistantTextObserved === true,
       response,
       responseTurnObserved,
       stableSampleCount: assistant.stableSampleCount || 0,

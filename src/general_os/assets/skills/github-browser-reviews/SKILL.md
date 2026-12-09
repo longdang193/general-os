@@ -272,9 +272,13 @@ permit early capture; at the deadline, use the latest route-verified output,
 subject to conversation identity. A fresh review uses its own tab and thread, so
 capture does not repeat full-prompt matching against the rendered conversation.
 Read-only capture of an existing thread remains bound to its supplied URL. Partial, planning-only,
-interrupted, and empty output are valid capture outcomes; if no assistant output
-is visible, record the transaction as incomplete, write `no assistant output` to
-`response.md`, and set `no_assistant_output_visible: true`. `capture_interval_ms`
+interrupted, and empty output are valid capture outcomes. Set
+`no_assistant_output_visible: true` and write `no assistant output` only after
+sampling the expected conversation and observing empty assistant text. If that
+conversation could not be inspected, keep the flag `null`, mark capture
+incomplete, and record `assistant output unavailable` in `response.md`.
+Cleanup status is recorded independently and does not erase a saved response.
+`capture_interval_ms`
 records the configured delay, and
 `completion: "captured"` identifies a persisted capture transaction, not a
 complete or semantically validated response.

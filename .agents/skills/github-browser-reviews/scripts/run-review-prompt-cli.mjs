@@ -388,7 +388,7 @@ export function createResult(options) {
     partial_response_path: null,
     response_capture: "none",
     capture_status: "not_started",
-    no_assistant_output_visible: false,
+    no_assistant_output_visible: null,
     cleanup_status: "not_started",
     cleanup_warning: null,
     response_cleanup_warning: null,
@@ -663,11 +663,13 @@ export async function releaseProfileLease(lease) {
 }
 
 export async function persistCleanupFailure(result, outputDir, cleanupReason) {
-  result.status = "incomplete";
   result.cleanup_status = "failed";
   result.cleanup_warning = cleanupReason;
   result.failure_scope = result.failure_scope || "shared_context";
-  result.failure_stage = "cleanup";
+  if (!["completed", "blocked", "skipped"].includes(result.status)) {
+    result.status = "incomplete";
+  }
+  result.failure_stage ||= "cleanup";
   result.failure_reason = appendFailureReason(result.failure_reason, `context cleanup failed: ${cleanupReason}`);
   if (outputDir) await writeResult(outputDir, result);
 }
@@ -1162,10 +1164,10 @@ export function markCleanupFailure(result, cleanupReason) {
   result.cleanup_status = "failed";
   result.cleanup_warning = cleanupReason;
   result.failure_scope = "shared_context";
-  if (result.status === "completed" || !result.failure_stage) {
+  if (!["completed", "blocked", "skipped"].includes(result.status)) {
     result.status = "incomplete";
-    result.failure_stage = "cleanup";
   }
+  result.failure_stage ||= "cleanup";
   result.failure_reason = appendFailureReason(result.failure_reason, `cleanup failed: ${cleanupReason}`);
 }
 
@@ -1267,6 +1269,28 @@ export async function runReviewTransaction(context, options) {
     result.response_path = "response.md";
     result.capture_status = "incomplete";
     result.no_assistant_output_visible = true;
+  };
+
+  const persistCaptureUnavailable = async () => {
+    if (result.response_path) {
+      result.no_assistant_output_visible = false;
+      return;
+    }
+    result.no_assistant_output_visible = null;
+    if (!outputDir) return;
+    const previousStage = stage;
+    stage = "artifacts";
+    try {
+      await writeResponse(
+        join(outputDir, "response.md"),
+        "assistant output unavailable; the expected conversation was not successfully inspected\n",
+      );
+      result.response_path = "response.md";
+      result.response_capture = "none";
+      result.capture_status = "incomplete";
+    } finally {
+      stage = previousStage;
+    }
   };
 
   const persistSnapshot = async (snapshot) => {
@@ -1452,13 +1476,20 @@ export async function runReviewTransaction(context, options) {
     }
     if (captureMode && !visibleAssistantCaptured) {
       result.capture_status = "incomplete";
-      const visibleAssistantText = completionSnapshot?.assistantText || completionSnapshot?.response || "";
-      if (!visibleAssistantText.trim()) {
+      const inspectedExpectedConversation = completion.assistantTextObserved === true
+        && completion.conversationMatches === true;
+      const inspectedAssistantText = typeof completion.assistantText === "string"
+        ? completion.assistantText
+        : typeof completion.response === "string" ? completion.response : "";
+      if (inspectedExpectedConversation && !inspectedAssistantText.trim()) {
         await persistNoAssistantOutput();
         result.failure_reason = appendFailureReason(result.failure_reason, "No visible assistant output was captured");
-      } else {
+      } else if (inspectedExpectedConversation) {
         result.no_assistant_output_visible = false;
         result.failure_reason = appendFailureReason(result.failure_reason, "Visible assistant output could not be associated with the submitted turn");
+      } else {
+        await persistCaptureUnavailable();
+        result.failure_reason = appendFailureReason(result.failure_reason, "The expected conversation could not be inspected for assistant output");
       }
       result.status = "incomplete";
       result.failure_scope = "review";
@@ -1594,8 +1625,14 @@ export async function runReviewTransaction(context, options) {
           } else {
             result.completion = "incomplete";
             result.capture_status = "incomplete";
-            if (capture.failureReason === "No visible assistant response was available") {
+            if (capture.assistantTextObserved === true
+              && capture.conversationMatches === true
+              && !capture.assistantText?.trim()) {
               await persistNoAssistantOutput();
+            } else if (capture.assistantTextObserved !== true || capture.conversationMatches !== true) {
+              await persistCaptureUnavailable();
+            } else {
+              result.no_assistant_output_visible = false;
             }
             result.failure_scope = "review";
             result.failure_stage = "completion";
@@ -1607,6 +1644,7 @@ export async function runReviewTransaction(context, options) {
         } catch (captureError) {
           result.completion = "incomplete";
           result.capture_status = "incomplete";
+          await persistCaptureUnavailable().catch(() => {});
           result.failure_reason = appendFailureReason(
             result.failure_reason || transactionFailureReason,
             `ambiguous-dispatch capture failed: ${errorMessage(captureError)}`,
@@ -1727,7 +1765,6 @@ export async function runReviewTransaction(context, options) {
       try {
         stage = "artifacts";
         result.cleanup_status = page ? "pending" : "not_needed";
-        if (page && result.status === "completed") result.status = "incomplete";
         await persist();
       } catch (error) {
         const artifactReason = errorMessage(error);
