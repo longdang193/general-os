@@ -525,12 +525,13 @@ export async function readBatchReviews(batchFile) {
 
 export function summarizeBatchResults(results, requestedCount = results.length) {
   const completedCount = results.filter((result) => result.status === "completed").length;
+  const cleanupFailed = results.some((result) => result.cleanup_status === "failed");
   const skippedCount = results.filter((result) => result.status === "skipped").length;
   const transactionStartedCount = results.filter((result) => result.transaction_started === true).length;
   const submissionAttemptedCount = results.filter((result) => result.submission_attempted === true).length;
   const acknowledgedCount = results.filter((result) => result.submission === "acknowledged").length;
   return {
-    status: completedCount === requestedCount ? "completed" : "incomplete",
+    status: completedCount === requestedCount && !cleanupFailed ? "completed" : "incomplete",
     review_count: requestedCount,
     requested_count: requestedCount,
     attempted_count: transactionStartedCount,
@@ -1246,6 +1247,10 @@ export async function runReviewTransaction(context, options) {
     checkpointResponse = acceptedResponse;
     checkpointSnapshot = acceptedSnapshot || checkpointSnapshot;
     result.response_capture = authoritative ? "final" : "partial";
+    if (captureMode && authoritative && acceptedResponse) {
+      result.capture_status = "captured";
+      result.no_assistant_output_visible = false;
+    }
     if (authoritative) {
       try {
         await rm(join(outputDir, "response.partial.md"), { force: true });
@@ -1293,9 +1298,22 @@ export async function runReviewTransaction(context, options) {
     }
   };
 
+  const persistCaptureFailure = async () => {
+    if (result.response_path) return;
+    result.capture_status = "incomplete";
+    if (result.no_assistant_output_visible === true) {
+      await persistNoAssistantOutput();
+    } else {
+      await persistCaptureUnavailable();
+    }
+  };
+
   const persistSnapshot = async (snapshot) => {
     if (!snapshot) return;
     recordVisibleConversation(result, snapshot);
+    if (snapshot.conversationMatches === true && snapshot.assistantTextObserved === true) {
+      result.no_assistant_output_visible = !snapshot.assistantText?.trim();
+    }
     if (snapshot.checkpointAccepted === false) {
       await persist().catch((error) => {
         result.failure_reason = appendFailureReason(result.failure_reason, `result checkpoint failed: ${errorMessage(error)}`);
@@ -1573,6 +1591,14 @@ export async function runReviewTransaction(context, options) {
       }
       await persistSnapshot(interruptionSnapshot);
     }
+    if (captureMode && stage === "completion") {
+      await persistCaptureFailure().catch((capturePersistenceError) => {
+        result.failure_reason = appendFailureReason(
+          result.failure_reason,
+          `capture outcome persistence failed: ${errorMessage(capturePersistenceError)}`,
+        );
+      });
+    }
     const pageOpen = page && !isPageClosed(page);
     if (pageOpen) {
       const baseline = error.reviewBaseline || reviewBaseline;
@@ -1765,7 +1791,8 @@ export async function runReviewTransaction(context, options) {
       try {
         stage = "artifacts";
         result.cleanup_status = page ? "pending" : "not_needed";
-        await persist();
+        await persistResult(outputDir, { ...result, status: "running" });
+        resultPersisted = true;
       } catch (error) {
         const artifactReason = errorMessage(error);
         if (result.failure_stage !== "artifacts") {
@@ -1786,7 +1813,7 @@ export async function runReviewTransaction(context, options) {
       markCleanupFailure(result, errorMessage(error));
     }
 
-    if (outputDir && resultPersisted && (result.cleanup_status === "completed" || result.cleanup_warning)) {
+    if (outputDir && resultPersisted && (["completed", "not_needed"].includes(result.cleanup_status) || result.cleanup_warning)) {
       try {
         await persistResult(outputDir, result);
       } catch (error) {
@@ -1939,7 +1966,9 @@ export async function runReviewBatch({ attached, outputDir, reviews, projectKey,
           && !hasClosedContextEvidence(result)
           && result.cleanup_status === "completed"
           && result.cleanup_warning == null;
-        if (result.status !== "completed" && !mayContinueAfterIsolatedReviewFailure) {
+        const sharedContextUnavailable = result.failure_scope === "shared_context"
+          || result.cleanup_status === "failed";
+        if (sharedContextUnavailable || (result.status !== "completed" && !mayContinueAfterIsolatedReviewFailure)) {
           for (let skippedIndex = index + 1; skippedIndex < validatedReviews.length; skippedIndex += 1) {
             const skippedReview = validatedReviews[skippedIndex];
             results.push({

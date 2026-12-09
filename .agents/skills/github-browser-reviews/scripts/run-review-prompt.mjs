@@ -869,6 +869,8 @@ export async function captureReviewResponse(page, {
     const snapshot = {
       ...interruptedSnapshot,
       assistantText: interruptedSnapshot.assistantText,
+      conversationMatches,
+      assistantTextObserved: conversationMatches,
       checkpointAccepted: responseTurnObserved,
       response,
       responseTurnObserved,
