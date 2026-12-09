@@ -6545,7 +6545,10 @@ def test_capture_mode_retains_conversation_url_when_submission_page_is_closed():
 import assert from "node:assert/strict";
 import {{ captureReviewResponse }} from {RUNNER.as_uri()!r};
 
-const closedPage = {{ url: () => {{ throw new Error("Target page, context or browser has been closed"); }} }};
+const closedPage = {{
+  url: () => "https://chatgpt.com/c/review",
+  isClosed: () => true,
+}};
 const reopenedPage = {{
   url: () => "https://chatgpt.com/c/review",
   waitForLoadState: async () => {{}},
@@ -6557,14 +6560,17 @@ const reopenedPage = {{
   }}),
 }};
 
+let reopenCalls = 0;
 const result = await captureReviewResponse(closedPage, {{
   intervalMs: 0,
   conversationUrl: "https://chatgpt.com/c/review",
   reopenPage: async (options) => {{
+    reopenCalls += 1;
     assert.equal(options.conversationUrl, "https://chatgpt.com/c/review");
     return {{ page: reopenedPage, navigationCompleted: true }};
   }},
 }});
+assert.equal(reopenCalls, 1);
 assert.equal(result.response, "Captured response");
 ''',
     )

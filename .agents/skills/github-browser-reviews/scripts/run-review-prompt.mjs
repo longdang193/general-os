@@ -984,7 +984,14 @@ export async function captureReviewResponse(page, {
       && captureConversationId
       && !isSyntheticConversationId(captureConversationId)
       && captureStartConversationId !== captureConversationId;
-    const navigationRequired = knownCrossConversationTransition
+    let capturePageClosed = false;
+    try {
+      capturePageClosed = page.isClosed?.() === true;
+    } catch {
+      capturePageClosed = true;
+    }
+    const navigationRequired = capturePageClosed
+      || knownCrossConversationTransition
       || !matchesConversationUrl(readPageUrl(page), captureConversationUrl);
     const navigationDeadlineAt = Date.now() + CAPTURE_PAGE_READY_TIMEOUT_MS;
     if (navigationRequired && reopenPage && captureConversationId && !isSyntheticConversationId(captureConversationId)) {
