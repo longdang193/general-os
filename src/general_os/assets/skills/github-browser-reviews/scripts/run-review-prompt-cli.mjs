@@ -2156,13 +2156,14 @@ export async function main(argv, dependencies = {}) {
       const capturePage = preferredPage && !isPageClosed(preferredPage)
         ? preferredPage
         : await attached.context.newPage();
+      let navigationCompleted = false;
       if (conversationUrl) {
         const timeoutMs = Number.isFinite(deadlineAt)
           ? Math.max(1, deadlineAt - Date.now())
           : CAPTURE_PAGE_READY_TIMEOUT_MS;
-        await navigateToConversation(capturePage, conversationUrl, { timeoutMs });
+        navigationCompleted = await navigateToConversation(capturePage, conversationUrl, { timeoutMs });
       }
-      return capturePage;
+      return { page: capturePage, navigationCompleted };
     };
     if (options.batchFile) {
       result = summarizeBatchResults(await runBatch({

@@ -1205,7 +1205,7 @@ assert.equal(result.completion.response, "Visible response");
 ''',
     )
 
-def test_capture_reopens_same_thread_url_before_reading_visible_output():
+def test_capture_reuses_page_when_expected_conversation_is_already_open():
     run_node_assertion(
         f'''
 import assert from "node:assert/strict";
@@ -1239,12 +1239,12 @@ const result = await captureReviewResponse(page, {{
   }},
 }});
 
-assert.equal(navigations, 1);
+assert.equal(navigations, 0);
 assert.equal(result.response, "Visible response");
 ''',
     )
 
-def test_capture_continues_after_navigation_timeout_and_reads_visible_output():
+def test_capture_does_not_navigate_again_when_expected_conversation_is_open():
     run_node_assertion(
         f'''
 import assert from "node:assert/strict";
@@ -1274,7 +1274,7 @@ const result = await captureReviewResponse(page, {{
   }},
 }});
 
-assert.equal(attempts, 1);
+assert.equal(attempts, 0);
 assert.equal(result.response, "Visible after timeout");
 ''',
     )
@@ -5352,7 +5352,7 @@ const result = await captureReviewResponse(initialPage, {{
   onSnapshot: async (value) => {{ snapshot = value; }},
 }});
 
-assert.equal(reopenCalls, 1);
+assert.equal(reopenCalls, 0);
 assert.equal(loadStateCalls, 1);
 assert.equal(result.status, "captured");
 assert.equal(result.response, "I will inspect this later.");
@@ -5588,7 +5588,7 @@ const result = await runReviewTransaction({{}}, {{
   reopenIntervalMs: 0,
   reopenPage: async ({{ conversationUrl }}) => {{
     reopenedUrl = conversationUrl;
-    return reopenedPage;
+    return {{ page: reopenedPage, navigationCompleted: true }};
   }},
   dependencies: {{
     runReviewPromptInNewTab: async () => ({{
@@ -5623,7 +5623,7 @@ const page = {{
     evaluateAll: async (callback, includeText) => callback(
       selector.includes('data-message-author-role="user"')
         ? [{{ innerText: prompt, getAttribute: () => null }}]
-        : [],
+        : [{{ innerText: "Captured from the canonical thread.", getAttribute: () => null }}],
       includeText,
     ),
   }}),
@@ -5655,7 +5655,7 @@ const result = await captureReviewResponse(page, {{
   }},
 }});
 
-assert.equal(reopenedUrl, canonicalUrl);
+assert.equal(reopenedUrl, null);
 assert.equal(result.status, "captured");
 assert.equal(result.response, "Captured from the canonical thread.");
 ''',
@@ -5729,7 +5729,7 @@ const page = {{
     evaluateAll: async (callback, includeText) => callback(
       selector.includes('data-message-author-role="user"')
         ? [{{ innerText: prompt, getAttribute: () => null }}]
-        : [],
+        : [{{ innerText: "Captured canonical response.", getAttribute: () => null }}],
       includeText,
     ),
   }}),
@@ -5759,7 +5759,7 @@ const result = await captureReviewResponse(page, {{
   }},
 }});
 
-assert.equal(reopenedUrl, canonicalUrl);
+assert.equal(reopenedUrl, null);
 assert.equal(result.status, "captured");
 assert.equal(result.response, "Captured canonical response.");
 ''',
@@ -5781,7 +5781,7 @@ const page = {{
     evaluateAll: async (callback, includeText) => callback(
       selector.includes('data-message-author-role="user"')
         ? [{{ innerText: prompt, getAttribute: () => null }}]
-        : [],
+        : [{{ innerText: "Captured from the current thread.", getAttribute: () => null }}],
       includeText,
     ),
   }}),
@@ -5813,7 +5813,7 @@ const result = await captureReviewResponse(page, {{
   }},
 }});
 
-assert.equal(reopenedUrl, currentUrl);
+assert.equal(reopenedUrl, null);
 assert.equal(result.status, "captured");
 assert.equal(result.response, "Captured from the current thread.");
 ''',
@@ -5857,19 +5857,23 @@ def test_capture_mode_discards_assistant_sample_across_spa_route_change():
 import assert from "node:assert/strict";
 import {{ captureReviewResponse }} from {RUNNER.as_uri()!r};
 
-let urlReads = 0;
 let contentReads = 0;
+let navigatedUrl = null;
+let renderedThread = "old-thread";
 const page = {{
-  url: () => ++urlReads === 1
-    ? "https://chatgpt.com/c/old-thread"
-    : "https://chatgpt.com/c/new-thread",
+  url: () => `https://chatgpt.com/c/${{renderedThread}}`,
+  goto: async (url, options) => {{
+    navigatedUrl = url;
+    assert.equal(options.waitUntil, "domcontentloaded");
+    renderedThread = "new-thread";
+  }},
   waitForLoadState: async () => {{}} ,
   waitForTimeout: async () => {{}} ,
   locator: () => ({{
     evaluateAll: async (callback, includeText) => {{
       contentReads += 1;
       return callback([{{
-        innerText: contentReads === 1 ? "Stale old response." : "New thread response.",
+        innerText: renderedThread === "old-thread" ? "Stale old response." : "New thread response.",
         getAttribute: (name) => name === "data-message-id" ? `assistant-${{contentReads}}` : null,
       }}], includeText);
     }},
@@ -5880,9 +5884,43 @@ const result = await captureReviewResponse(page, {{
   conversationUrl: "https://chatgpt.com/c/new-thread",
 }});
 
+assert.equal(navigatedUrl, "https://chatgpt.com/c/new-thread");
 assert.equal(result.status, "captured");
 assert.equal(result.response, "New thread response.");
-assert.ok(contentReads >= 3);
+assert.equal(contentReads, 1);
+''',
+    )
+
+def test_capture_mode_does_not_extract_after_cross_conversation_navigation_timeout():
+    run_node_assertion(
+        f'''
+import assert from "node:assert/strict";
+import {{ captureReviewResponse }} from {RUNNER.as_uri()!r};
+
+let contentReads = 0;
+const page = {{
+  url: () => "https://chatgpt.com/c/old-thread",
+  goto: async () => {{
+    const error = new Error("navigation timeout");
+    error.name = "TimeoutError";
+    throw error;
+  }},
+  locator: () => ({{
+    evaluateAll: async () => {{
+      contentReads += 1;
+      return [{{ innerText: "Stale old response." }}];
+    }},
+  }}),
+}};
+
+await assert.rejects(
+  captureReviewResponse(page, {{
+    intervalMs: 0,
+    conversationUrl: "https://chatgpt.com/c/new-thread",
+  }}),
+  (error) => error.code === "CAPTURE_NAVIGATION_UNAVAILABLE",
+);
+assert.equal(contentReads, 0);
 ''',
     )
 
@@ -6211,7 +6249,7 @@ const result = await captureReviewResponse(page, {{
   conversationUrl: expectedUrl,
   reopenPage: async (options) => {{
     assert.equal(options.conversationUrl, expectedUrl);
-    return reopenedPage;
+    return {{ page: reopenedPage, navigationCompleted: true }};
   }},
 }});
 
@@ -6524,7 +6562,7 @@ const result = await captureReviewResponse(closedPage, {{
   conversationUrl: "https://chatgpt.com/c/review",
   reopenPage: async (options) => {{
     assert.equal(options.conversationUrl, "https://chatgpt.com/c/review");
-    return reopenedPage;
+    return {{ page: reopenedPage, navigationCompleted: true }};
   }},
 }});
 assert.equal(result.response, "Captured response");

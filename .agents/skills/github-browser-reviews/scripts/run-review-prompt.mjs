@@ -76,14 +76,16 @@ function isNavigationTimeout(error) {
 export async function navigateToConversation(page, conversationUrl, {
   timeoutMs = CAPTURE_PAGE_READY_TIMEOUT_MS,
 } = {}) {
-  if (!page || !conversationUrl) return;
+  if (!page || !conversationUrl) return false;
   try {
     await page.goto(conversationUrl, {
       timeout: timeoutMs,
       waitUntil: "domcontentloaded",
     });
+    return true;
   } catch (error) {
     if (!isNavigationTimeout(error)) throw error;
+    return false;
   }
 }
 
@@ -977,13 +979,30 @@ export async function captureReviewResponse(page, {
     }
 
     let capturePage = page;
+    const knownCrossConversationTransition = captureStartConversationId
+      && !isSyntheticConversationId(captureStartConversationId)
+      && captureConversationId
+      && !isSyntheticConversationId(captureConversationId)
+      && captureStartConversationId !== captureConversationId;
+    const navigationRequired = knownCrossConversationTransition
+      || !matchesConversationUrl(readPageUrl(page), captureConversationUrl);
     const navigationDeadlineAt = Date.now() + CAPTURE_PAGE_READY_TIMEOUT_MS;
-    if (reopenPage && captureConversationId && !isSyntheticConversationId(captureConversationId)) {
-      try {
-        const reopened = await reopenPage({ conversationUrl: captureConversationUrl, page, deadlineAt: navigationDeadlineAt });
-        capturePage = reopened?.page || reopened;
-      } catch (error) {
-        if (!isNavigationTimeout(error)) throw error;
+    if (navigationRequired && reopenPage && captureConversationId && !isSyntheticConversationId(captureConversationId)) {
+      const reopened = await reopenPage({ conversationUrl: captureConversationUrl, page, deadlineAt: navigationDeadlineAt });
+      capturePage = reopened?.page || reopened;
+      if (navigationRequired && reopened?.navigationCompleted !== true) {
+        const error = new Error("Capture unavailable: navigation to the expected conversation did not complete");
+        error.code = "CAPTURE_NAVIGATION_UNAVAILABLE";
+        throw error;
+      }
+    } else if (navigationRequired && captureConversationId && !isSyntheticConversationId(captureConversationId)) {
+      const navigationCompleted = await navigateToConversation(page, captureConversationUrl, {
+        timeoutMs: Math.max(1, navigationDeadlineAt - Date.now()),
+      });
+      if (!navigationCompleted) {
+        const error = new Error("Capture unavailable: navigation to the expected conversation did not complete");
+        error.code = "CAPTURE_NAVIGATION_UNAVAILABLE";
+        throw error;
       }
     }
 

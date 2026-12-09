@@ -260,10 +260,16 @@ remains ambiguous and continues to its scheduled capture. Fresh-thread capture
 uses the canonical route from the owned tab as its conversation identity;
 capture does not require user-turn text or count matching. Capture-only runs using an existing conversation
 URL use a read-only preflight and do not require the composer. After the configured
-capture delay, the runner navigates a page in the owned authenticated context to
-the canonical conversation URL with up to 15 seconds for navigation. After
-navigation returns, it allows up to 15 seconds to extract visible assistant text
-from that conversation before writing `response.md` plus `result.json`.
+capture delay, the runner reuses the page if it is already on the canonical
+conversation URL; otherwise it navigates a page in the owned authenticated
+context there, with up to 15 seconds for navigation. It then allows up to 15
+seconds to extract visible assistant text before writing `response.md` plus
+`result.json`.
+When capture moves from one canonical conversation ID to another, extraction
+starts only after direct document navigation completes. A navigation timeout
+leaves the capture unavailable; it must not fall through to text in the old
+document. Provisional-to-canonical promotion within the same review tab does not
+trigger this cross-conversation rule.
 
 This capture path intentionally does not verify response completeness, terminal
 markers, revision evidence, review outcome, or semantic quality. It saves the
@@ -572,10 +578,11 @@ retry a bloated request.
 
 ### 5. Capture the visible response
 
-The runner waits for `--reopen-interval` seconds, then navigates a page in the
-owned profile directly to the existing conversation URL containing the response.
-It allows up to 15 seconds for navigation and a separate up to 15 seconds to
-extract visible assistant text, then copies whatever text it found. A valid
+The runner waits for `--reopen-interval` seconds, then reuses the page if it is
+already on the existing conversation URL; otherwise it navigates the owned
+profile directly to that URL. It allows up to 15 seconds for required navigation
+and a separate up to 15 seconds to extract visible assistant text, then copies
+whatever text it found. A valid
 thread URL is required; if none is available, record
 an incomplete capture without reopening ChatGPT home.
 Treat `local-chatgpt:` route IDs as provisional; promote a later canonical
