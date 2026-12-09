@@ -324,9 +324,12 @@ Pass it as `--batch-file <reviews.json>` instead of the single-review flags.
 Use `--mode sequential` (the default) to settle each manifest entry before
 starting the next. Use `--mode parallel` to prepare and dispatch entries in
 manifest order without waiting for generation: the first entry is dispatched
-immediately and each later entry starts preparation after the preceding send
-action returns and a short pacing gap (currently three seconds). A pre-dispatch
-failure releases the next entry without marking a send as attempted. For the two-model
+immediately and each later entry begins model selection after the preceding
+submitted user turn is visible and a short pacing gap (currently three seconds).
+Composer readiness is established independently for each tab before waiting for
+the model-selection slot. A confirmed shared-context failure or ambiguous send
+stops later dispatches. A pre-dispatch review-scoped failure releases the next
+entry without marking a send as attempted. For the two-model
 case, `GPT-5.6-Sol` at `High` is dispatched first, followed by `GPT-6` or
 `GPT-6.2` at `High`. Parallel mode does not create replacement conversations,
 resubmit requests, or switch profiles or browser contexts. Capture operations

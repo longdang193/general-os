@@ -57,6 +57,7 @@ export async function openModelList(menu, { model } = {}) {
       const requestedOption = model
         ? await findModelOption(menu, model)
         : visibleModelOptions.first();
+      if ((await requestedOption.getAttribute("aria-checked")) === "true") return menu;
       await requestedOption.click({ trial: true, timeout: UI_ACTION_TIMEOUT_MS });
       return menu;
     } catch (error) {

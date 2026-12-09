@@ -1396,6 +1396,7 @@ export async function runReviewTransaction(context, options) {
     const completion = review.completion || (captureMode
       ? await captureReviewResponse(page, {
         intervalMs: options.reopenIntervalMs,
+        captureDueAt: review.dispatchAt ? review.dispatchAt + options.reopenIntervalMs : null,
         conversationUrl: options.existingConversationUrl || result.last_visible_conversation_url || review.currentUrl || result.conversation_url || page.url(),
           submittedPrompt: review.submittedPrompt,
           submittedUserTurnId: review.submittedUserTurnId,
@@ -1543,12 +1544,9 @@ export async function runReviewTransaction(context, options) {
         result.conversation_id ||= baseline?.conversationId || null;
       }
       const captureConversationUrl = result.last_visible_conversation_url || currentUrl;
-      const captureConversationId = extractConversationIdentity(captureConversationUrl || "");
       if (captureMode
         && stage === "submission"
         && dispatchState !== "not_dispatched"
-        && captureConversationId
-        && !captureConversationId.startsWith("local-chatgpt:")
         && baseline) {
         try {
           stage = "completion";
@@ -1556,6 +1554,7 @@ export async function runReviewTransaction(context, options) {
           await persist();
           const capture = await captureReviewResponse(page, {
             intervalMs: options.reopenIntervalMs,
+            captureDueAt: baseline.dispatchAt ? baseline.dispatchAt + options.reopenIntervalMs : null,
             conversationUrl: captureConversationUrl,
             submittedPrompt: baseline.submittedPrompt,
             submittedUserTurnId: baseline.submittedUserTurnId,
@@ -1571,6 +1570,9 @@ export async function runReviewTransaction(context, options) {
             stage = "completion";
             result.completion = "captured";
             result.capture_status = "captured";
+            result.submission = "acknowledged";
+            result.dispatch_state = "acknowledged";
+            dispatchState = "acknowledged";
             result.status = "completed";
             result.failure_scope = null;
             result.failure_stage = null;
@@ -1704,6 +1706,10 @@ export async function runReviewTransaction(context, options) {
         result.submission = "ambiguous";
       }
     }
+    if (result.failure_scope === "shared_context"
+      || dispatchState !== "not_dispatched" && result.submission !== "acknowledged") {
+      options.dispatchGate?.stop?.();
+    }
   } finally {
     if (outputDir) {
       try {
@@ -1723,7 +1729,7 @@ export async function runReviewTransaction(context, options) {
 
     try {
       if (page) {
-        if (!options.reviewPage) await closePage(page);
+        if (!existingConversationCapture || !options.reviewPage) await closePage(page);
         result.cleanup_status = "completed";
         if (["confirmed", "captured"].includes(result.completion) && !result.failure_stage) result.status = "completed";
       }
@@ -1770,6 +1776,7 @@ function createCaptureLock() {
 function createParallelDispatchGate(staggerMs = 3000) {
   let dispatchTail = Promise.resolve();
   let previousDispatchAt = null;
+  let stoppedReason = null;
 
   return {
     for(index) {
@@ -1785,6 +1792,12 @@ function createParallelDispatchGate(staggerMs = 3000) {
       return {
         beforePreparation: async () => {
           await previousSlot;
+          if (stoppedReason) {
+            const error = new Error(`Parallel dispatch stopped after an earlier transaction failed: ${stoppedReason}`);
+            error.code = "PARALLEL_DISPATCH_STOPPED";
+            error.failureScope = "shared_context";
+            throw error;
+          }
           if (previousDispatchAt === null) return;
           const remaining = previousDispatchAt + staggerMs - Date.now();
           if (remaining > 0) await new Promise((resolve) => setTimeout(resolve, remaining));
@@ -1793,7 +1806,11 @@ function createParallelDispatchGate(staggerMs = 3000) {
           previousDispatchAt = Date.now();
           release();
         },
-        settled: () => {
+        stop: (reason = "shared browser context or dispatch state is unsafe") => {
+          stoppedReason ||= reason;
+        },
+        settled: async () => {
+          await previousSlot;
           release();
         },
       };
