@@ -48,9 +48,8 @@ function withFailureScope(error, failureScope) {
 function normalizeComposerText(value) {
   return value
     .normalize("NFC")
-    .replace(/\r\n?/g, "\n")
-    .replace(/\n{2,}/g, "\n")
-    .replace(/\n+$/g, "");
+    .replace(/\s+/gu, " ")
+    .trim();
 }
 function normalizePromptText(value) {
   return normalizeComposerText(value);
