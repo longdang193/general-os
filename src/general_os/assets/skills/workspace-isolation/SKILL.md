@@ -106,8 +106,11 @@ Commit remains separate explicitly authorized action.
 Only when native support is unavailable and creation is authorized:
 
 ```powershell
-git worktree add <path> -b <workstream-branch>
+git worktree add -b <workstream-branch> <path> <verified-base-sha>
 ```
+
+When no base was specified, resolve and record the approved base before this
+fallback. Verify the new worktree's `HEAD` equals that base before editing.
 
 Before creation confirm:
 

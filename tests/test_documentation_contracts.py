@@ -529,7 +529,7 @@ def test_core_governance_skills_define_native_ownership():
     assert "PASS" in contents["verification-before-completion"]
     assert "version-matched guidance" in contents["orca-orchestration"]
     assert "lightweight handoff guidance" in contents["orca-orchestration"]
-    assert "Repository-bound runtime loss" in contents["executing-work"]
+    assert "Direct repository work recovers from current project artifacts and Git" in contents["executing-work"]
     assert "owning project record and authoritative source" in contents["orca-orchestration"]
 
 

@@ -177,7 +177,7 @@ Agent violated rule despite having the skill? This is like a test regression - y
 - "The PURPOSE is X, and I'm achieving X differently"
 - "Being pragmatic means adapting"
 - "Deleting X hours is wasteful"
-- "Keep as reference while writing tests first"
+- "Keep as reference while writing regression tests"
 - "I already manually tested it"
 
 **Document every excuse.** These become your rationalization table.
@@ -196,13 +196,9 @@ Write code before test? Delete it.
 
 <After>
 ```markdown
-Write code before test? Delete it. Start over.
+Write code before test? Prefer a regression test that fails if the fix is reverted. Keep valid implementation unless rewriting materially improves the result.
 
-**No exceptions:**
-- Don't keep it as "reference"
-- Don't "adapt" it while writing tests
-- Don't look at it
-- Delete means delete
+Test-first is preferred when it improves contract discovery, not a phase gate. Use tests-after when they provide valid, proportional regression evidence.
 ```
 </After>
 
@@ -211,7 +207,7 @@ Write code before test? Delete it. Start over.
 ```markdown
 | Excuse | Reality |
 |--------|---------|
-| "Keep as reference, write tests first" | You'll adapt it. That's testing after. Delete means delete. |
+| "Keep as reference, write tests first" | Test-first is preferred when useful; do not delete sound implementation for chronology alone. |
 ```
 
 ### 3. Red Flag Entry
@@ -305,7 +301,7 @@ New rationalization: "Spirit not letter"
 ### Iteration 2 - Add Foundational Principle
 ```markdown
 Added: "Violating letter is violating spirit"
-Re-tested: Agent chose A (delete it)
+Re-tested: Agent chose to preserve sound implementation and add a regression test
 Cited: New principle directly
 Meta-test: "Skill was clear, I should follow it"
 ```

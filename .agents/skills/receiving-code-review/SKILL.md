@@ -159,7 +159,7 @@ State the correction factually and move on.
 | Batch without testing | One at a time, test each |
 | Assuming reviewer is right | Check if breaks things |
 | Avoiding pushback | Technical correctness > comfort |
-| Partial implementation | Clarify all items first |
+| Partial implementation | Isolate unclear items and dependent work; continue independent understood corrections when safe |
 | Can't verify, proceed anyway | State limitation, ask for direction |
 
 ## Real Examples

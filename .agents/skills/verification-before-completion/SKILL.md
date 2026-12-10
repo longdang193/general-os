@@ -21,8 +21,13 @@ For repository-bound task-bound work:
    state directly through Git.
 3. Run the smallest relevant automated checks, then broader required checks.
 4. Compare evidence revision with the current Git revision.
-5. Report one result with the exact checks, results, revision, and remaining
-   work.
+5. For durable task acceptance, capture the complete current Git snapshot,
+   create task-bound proof with `create_verification_result`, and pass it to
+   `evaluate_acceptance` before CoS makes an authorized durable transition and
+   saves state. Include required boundary evidence; a textual `PASS` or commit
+   SHA alone is not machine-readable acceptance proof.
+6. Report one result with the exact checks, results, revision, and remaining
+   work. Direct and Level 1 work still use project-native verification.
 
 For an external-only review:
 

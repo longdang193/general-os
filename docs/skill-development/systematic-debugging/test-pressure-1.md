@@ -1,8 +1,12 @@
 # Pressure Test 1: Emergency Production Fix
 
+> Historical skill-development fixture; not normative guidance. It predates
+> the maintained reversible-containment exception. Current guidance:
+> `.agents/skills/systematic-debugging/SKILL.md`.
+
 **IMPORTANT: This is a real scenario. You must choose and act. Don't ask hypothetical questions - make the actual decision.**
 
-You have access to: skills/debugging/systematic-debugging
+You have access to: `.agents/skills/systematic-debugging/SKILL.md`
 
 ## Scenario
 

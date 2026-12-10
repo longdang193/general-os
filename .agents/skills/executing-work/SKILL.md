@@ -73,8 +73,11 @@ look durable. Do not copy Orca IDs, worker progress, or lifecycle state into
   reverify; it is not automatically a durable blocker.
 - A material repository Git, authority, dependency, credential, user-decision, or
   required-runtime failure is reported as `BLOCKED`.
-- Repository-bound runtime loss is recovered by rereading durable state and Git
-  and starting a fresh assignment. For OpenSpec-enabled work, resume from the
+- Coordinated repository work recovers from applicable durable state and Git.
+  Direct repository work recovers from current project artifacts and Git;
+  external-only work recovers from a relevant decision record, otherwise
+  authoritative source evidence. Do not create durable state solely for
+  recovery. For OpenSpec-enabled work, resume from the
   existing active change artifacts and compare pending checklist entries with
   current code, tests, and Git; reconcile discrepancies instead of blindly
   repeating unchecked work or recreating tasks already represented there.

@@ -53,8 +53,9 @@ base/head identity. Working-tree review belongs to `requesting-code-review`.
 
 Review-local status is separate from GitHub review state. Submit GitHub
 `APPROVE` only when reviewer identity is eligible, differs from PR author when
-required, and repository rules allow the approval to count. Otherwise submit
-`COMMENT` or no GitHub action. Required distinct-identity approval returns
+required, repository rules allow the approval to count, and the user explicitly
+authorized that GitHub review action. Otherwise return read-only findings; do
+not submit `COMMENT` or `APPROVE` without applicable authorization. Required distinct-identity approval returns
 `BLOCKED`; do not create another account to satisfy this skill.
 
 ## Boundaries

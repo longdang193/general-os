@@ -84,12 +84,18 @@ repository-bound acceptance evidence.
 
 ## Recovery
 
-When a runtime is lost, read durable state and current Git for repository-bound
-work, or the designated project decision record and authoritative source for
-external-only work. If a repository-bound completed task is needed for
-continuation, acceptance, or publication, run `python -m general_os state
-revalidate --state state/coordination.json [--task-id TASK_ID]` as a targeted
-check. It reuses task-contract and dependency revalidation only; legacy
+When a runtime is lost, recover by work type:
+
+- coordinated repository work: applicable durable state plus current Git
+- direct repository work: current project artifacts plus Git
+- external-only work: relevant decision record, otherwise authoritative source
+
+Do not create durable state solely for recovery. For coordinated work, when a
+repository-bound completed task is needed for continuation, acceptance, or
+publication, run `python -m general_os state
+revalidate --state state/coordination.json [--task-id TASK_ID]` as an authorized,
+potentially state-changing reconciliation; it may demote completed tasks and
+save state. It reuses task-contract and dependency revalidation only; legacy
 completed tasks without current acceptance identities load as pending and need
 fresh verification before completion. Determine unfinished work and start a
 fresh native assignment. Do not reconstruct runtime sessions or persist runtime

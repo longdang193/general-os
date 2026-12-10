@@ -23,8 +23,8 @@ LLMs respond to the same persuasion principles as humans. Understanding this psy
 
 **Example:**
 ```markdown
-✅ Write code before test? Delete it. Start over. No exceptions.
-❌ Consider writing tests first when feasible.
+✅ Prefer test-first when it clarifies the contract; require proportionate regression evidence for changed behavior.
+❌ Treat test chronology as a universal phase gate or delete valid implementation to satisfy it.
 ```
 
 ### 2. Commitment

@@ -33,7 +33,12 @@ explicitly requires that evidence handoff. The evidence must contain:
 Direct and Level 1 evidence is not durable task acceptance and must not be
 written into `state/coordination.json`.
 
-If verification is missing, stale, incomplete, or blocked, stop.
+If publication, integration, or final merge lacks applicable fresh successful
+verification, stop that disposition. A user-authorized keep requires current
+Git inspection and reporting, not implementation acceptance. An explicitly
+authorized discard requires exact ownership, preservation checks, retirement
+evidence, and destructive authorization; it does not require successful
+implementation verification.
 
 ## Delegated Executor Boundary
 
@@ -308,7 +313,8 @@ When user selects keep:
 
 ## 11. Discard Path
 
-Discard is destructive. Before action:
+Discard is destructive. Successful implementation verification is not a
+precondition for abandoning work. Before action:
 
 1. list exact commits, files, branch, and worktree affected
 2. confirm nothing must be preserved

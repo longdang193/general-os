@@ -18,10 +18,11 @@ coordination starts a fresh native assignment from the current Git state:
    repeating unchecked work or recreating tasks already represented by the
    active change. For external-only work, inspect the designated decision
    record and authoritative source instead.
-3. When a repository-bound completed task is needed for continuation,
-   acceptance, or publication, run `python -m general_os state revalidate
-   --state state/coordination.json [--task-id TASK_ID]` as a targeted semantic
-   check. It applies the existing task-contract and dependency revalidation
+3. For coordinated work only, when a repository-bound completed task is needed
+   for continuation, acceptance, or publication, run `python -m general_os state revalidate
+   --state state/coordination.json [--task-id TASK_ID]` as an authorized,
+   potentially state-changing reconciliation. It may demote completed tasks
+   and save updated state; it is not read-only validation. It applies existing task-contract and dependency revalidation
    semantics; it does not perform Git verification and is not a required
    recovery ceremony for unrelated unfinished work. External-only decisions
    return to the designated project workflow instead of this task transition.

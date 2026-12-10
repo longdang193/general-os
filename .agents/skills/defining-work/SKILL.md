@@ -69,9 +69,10 @@ exploratory work, temporary steps, tools, retries, and delegation.
 
 ### Level 2: Small task graph
 
-Use only for a repository-bound General OS commitment with multiple meaningful durable
-boundaries, dependencies, or separate acceptance conditions that native project
-records cannot safely retain. Tasks describe semantic work boundaries, not
+Use for a repository-bound General OS commitment with one or more bounded
+semantic tasks when durable acceptance cannot safely be retained in native
+project records. Multiple tasks, dependencies, or separate acceptance
+conditions are optional. Tasks describe semantic work boundaries, not
 implementation checklists. The native runtime determines how each task is
 executed.
 

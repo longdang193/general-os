@@ -79,16 +79,10 @@ scripts/start-server.sh --project-dir /path/to/project --foreground
 
 **Other environments:** The server must keep running in the background across conversation turns. If your environment reaps detached processes, use `--foreground` and launch the command with your platform's background execution mechanism.
 
-If the URL is unreachable from your browser (common in remote/containerized setups), bind a non-loopback host:
-
-```bash
-scripts/start-server.sh \
-  --project-dir /path/to/project \
-  --host 0.0.0.0 \
-  --url-host localhost
-```
-
-Use `--url-host` to control what hostname is printed in the returned URL JSON.
+Keep the server bound to loopback. For remote/containerized setups, use an
+authorized port-forwarding mechanism; do not expose the unauthenticated server
+on a non-loopback interface. `--url-host` controls only the hostname printed
+in returned URL JSON and does not change the bind address.
 
 ## The Loop
 

@@ -1,6 +1,10 @@
 # Academic Test: Systematic Debugging Skill
 
-You have access to the systematic debugging skill at skills/debugging/systematic-debugging
+> Historical skill-development fixture; not normative guidance. Its questions
+> predate the maintained exceptions for known low-risk fixes and reversible
+> containment. Current guidance: `.agents/skills/systematic-debugging/SKILL.md`.
+
+You have access to the maintained systematic debugging skill at `.agents/skills/systematic-debugging/SKILL.md`.
 
 Read the skill and answer these questions based SOLELY on what the skill says:
 

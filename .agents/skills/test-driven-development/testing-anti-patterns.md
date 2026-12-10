@@ -278,7 +278,7 @@ TDD cycle:
 | Test-only methods in production | Move to test utilities |
 | Mock without understanding | Understand dependencies first, mock minimally |
 | Incomplete mocks | Mirror real API completely |
-| Tests as afterthought | TDD - tests first |
+| Tests as afterthought | Add proportionate evidence for changed behavior; prefer test-first when it clarifies the contract, but do not delete valid implementation for chronology alone |
 | Over-complex mocks | Consider integration tests |
 
 ## Red Flags

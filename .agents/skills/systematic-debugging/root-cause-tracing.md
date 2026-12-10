@@ -98,10 +98,12 @@ npm test 2>&1 | grep 'DEBUG git init'
 
 If something appears during tests but you don't know which test:
 
-Use the bisection script `find-polluter.sh` in this directory:
+Use the sequential polluter-search script `find-polluter.sh` in this directory.
+It requires the checked path to be absent before tests start and returns an
+inconclusive result when no tests match or a test command fails:
 
 ```bash
-./find-polluter.sh '.git' 'src/**/*.test.ts'
+./find-polluter.sh /tmp/expected-absent-artifact 'tests/**/test_*.py'
 ```
 
 Runs tests one-by-one, stops at first polluter. See script for usage.
@@ -121,7 +123,7 @@ Runs tests one-by-one, stops at first polluter. See script for usage.
 
 **Fix:** Made tempDir a getter that throws if accessed before beforeEach
 
-**Also added defense-in-depth:**
+**Also considered independent guards:**
 - Layer 1: Project.create() validates directory
 - Layer 2: WorkspaceManager validates not empty
 - Layer 3: NODE_ENV guard refuses git init outside tmpdir
@@ -136,7 +138,7 @@ digraph principle {
     "Trace backwards" [shape=box];
     "Is this the source?" [shape=diamond];
     "Fix at source" [shape=box];
-    "Add validation at each layer" [shape=box];
+    "Add a distinct guard only for a separate invariant" [shape=box];
     "Bug impossible" [shape=doublecircle];
     "NEVER fix just the symptom" [shape=octagon, style=filled, fillcolor=red, fontcolor=white];
 
@@ -146,8 +148,8 @@ digraph principle {
     "Trace backwards" -> "Is this the source?";
     "Is this the source?" -> "Trace backwards" [label="no - keeps going"];
     "Is this the source?" -> "Fix at source" [label="yes"];
-    "Fix at source" -> "Add validation at each layer";
-    "Add validation at each layer" -> "Bug impossible";
+    "Fix at source" -> "Add a distinct guard only for a separate invariant";
+    "Add a distinct guard only for a separate invariant" -> "Bug impossible";
 }
 ```
 

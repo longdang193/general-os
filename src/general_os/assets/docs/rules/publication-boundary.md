@@ -8,4 +8,5 @@ conflict resolution, stash destruction, and worktree removal require explicit
 authority and fresh Git evidence. Keep private governance, credentials,
 runtime state, and unrelated repository contents out of public artifacts.
 
-Maintained owner: `.agents/skills/finishing-development-work/SKILL.md`.
+This document owns publication authorization policy. `.agents/skills/finishing-development-work/SKILL.md`
+owns operational Git disposition and consumes this policy.

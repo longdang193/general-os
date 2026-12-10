@@ -27,7 +27,6 @@ If scope is missing, infer smallest useful scope from request and repository evi
 Read only references needed for current assessment:
 
 - the active runtime's configured code, flow, impact, or external-repository capability when needed beyond native source inspection; read `docs/runtime-adapters.md` only for runtime-boundary questions
-- `verification-before-completion` when user requests an audit or evidence suggests a qualifying incident
 - no repository audit template; keep formal audit output in the approved task or plan format
 - `brainstorming` when desired behavior or design direction remains unclear
 - `spec-drafting` when behavior, interfaces, schemas, defaults, compatibility, or invariants require a decision contract

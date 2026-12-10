@@ -13,10 +13,7 @@ Each file must begin with frontmatter:
 aliases: []
 status: []
 time: YYYY-MM-DD-HH-MM-SS-N
-tags:
-  - "#ai-102"
-  - "#ANKI"
-TARGET DECK: AI-102::MEASUREUP
+tags: []
 question_type: qa | multiple_choice | drag_and_drop
 learning_mode: bloom | socratic | interview | mixed
 bloom_level: remember | understand | apply | analyze | evaluate | create | mixed | auto
@@ -40,10 +37,10 @@ filename source, so it cannot contain these characters:
 * " \ / < > : | ?
 ```
 
-Use filename format:
+Use this filename within the output location required by the parent skill:
 
 ```text
-docs/learning/YYYY-MM-DD-HH-<title>.md
+YYYY-MM-DD-HH-<title>.md
 ```
 
 ## Instructions
@@ -94,10 +91,7 @@ EEND
 aliases: []
 status: []
 time: 2026-02-19-12-10-25-1
-tags:
-  - "#ai-102"
-  - "#ANKI"
-TARGET DECK: AI-102::MEASUREUP
+tags: []
 question_type: qa
 learning_mode: interview
 bloom_level: understand
@@ -164,10 +158,7 @@ Guidance:
 aliases: []
 status: []
 time: 2026-02-19-12-10-25-2
-tags:
-  - "#ai-102"
-  - "#ANKI"
-TARGET DECK: AI-102::MEASUREUP
+tags: []
 question_type: multiple_choice
 learning_mode: interview
 bloom_level: apply
@@ -241,10 +232,7 @@ Guidance:
 aliases: []
 status: []
 time: 2026-02-19-12-10-25-3
-tags:
-  - "#ai-102"
-  - "#ANKI"
-TARGET DECK: AI-102::MEASUREUP
+tags: []
 question_type: drag_and_drop
 learning_mode: bloom
 bloom_level: apply

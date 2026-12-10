@@ -4,18 +4,16 @@
 
 When you fix a bug caused by invalid data, adding validation at one place feels sufficient. But that single check can be bypassed by different code paths, refactoring, or mocks.
 
-**Core principle:** Validate at EVERY layer data passes through. Make the bug structurally impossible.
+**Core principle:** Validate untrusted data at its authoritative trust boundary. Add a secondary guard only when it protects a distinct invariant or dangerous side effect.
 
-## Why Multiple Layers
+## When Multiple Guards Help
 
-Single validation: "We fixed the bug"
-Multiple layers: "We made the bug impossible"
+One authoritative validation point prevents inconsistent rules and maintenance drift.
+Independent guards help when they enforce different invariants or protect a side effect.
 
-Different layers catch different cases:
-- Entry validation catches most bugs
-- Business logic catches edge cases
-- Environment guards prevent context-specific dangers
-- Debug logging helps when other layers fail
+Keep validation at the layer that owns the input contract. Do not copy the same
+check through internal functions; add boundary-specific guards only for distinct
+invariants. Diagnostic logging is conditional and must not expose sensitive data.
 
 ## The Four Layers
 
@@ -89,9 +87,9 @@ async function gitInit(directory: string) {
 When you find a bug:
 
 1. **Trace the data flow** - Where does bad value originate? Where used?
-2. **Map all checkpoints** - List every point data passes through
-3. **Add validation at each layer** - Entry, business, environment, debug
-4. **Test each layer** - Try to bypass layer 1, verify layer 2 catches it
+2. **Identify the owning boundary** - Which layer accepts or authorizes this value?
+3. **Fix validation there** - Add separate guards only for distinct invariants or side-effect protection.
+4. **Test the boundary and any independent guards**
 
 ## Example from Session
 
@@ -119,4 +117,5 @@ All four layers were necessary. During testing, each layer caught bugs the other
 - Edge cases on different platforms needed environment guards
 - Debug logging identified structural misuse
 
-**Don't stop at one validation point.** Add checks at every layer.
+Do not duplicate one validation rule across every internal layer. Add guards
+only when each guard owns a distinct invariant or side-effect boundary.
