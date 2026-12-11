@@ -96,8 +96,10 @@ export function isChallengeEvidence(evidence) {
 }
 
 export function hasVisibleStartupChallenge(evidence) {
-  const content = `${evidence?.pageTitle || ""} ${evidence?.visibleText || ""}`;
-  return /(?:cloudflare|verify you are human|checking your browser|just a moment|human verification)/i.test(content);
+  const title = evidence?.pageTitle?.trim() || "";
+  const visibleText = evidence?.visibleText || "";
+  return /^(?:just a moment(?:\.\.\.)?|checking your browser(?: before accessing)?(?:\.\.\.)?|attention required!?\s*\|\s*cloudflare)$/i.test(title)
+    || /(?:checking your browser before accessing|verify (?:you are|that you are) human|human verification|complete the security check)/i.test(visibleText);
 }
 
 function assertPrompt(prompt) {
@@ -215,15 +217,20 @@ export async function captureVisibleEvidence(page) {
   return evidence;
 }
 
+export async function ensureChatGPTPage(page) {
+  if (!page.url().startsWith("https://chatgpt.com/")) {
+    await page.goto(CHATGPT_URL, { timeout: COMPOSER_READINESS_TIMEOUT_MS });
+  }
+  return page;
+}
+
 export async function preflightAuthenticatedContext(context, existingPage = null) {
   let page;
   let failure;
   const ownsPage = !existingPage;
   try {
     page = existingPage || await context.newPage();
-    if (!page.url().startsWith("https://chatgpt.com/")) {
-      await page.goto(CHATGPT_URL, { timeout: COMPOSER_READINESS_TIMEOUT_MS });
-    }
+    await ensureChatGPTPage(page);
     const evidence = await captureVisibleEvidence(page);
     if (evidence?.challengeDetected && !evidence.composerVisible) {
       const error = new ReviewPromptError("ChatGPT challenge page blocked the authenticated profile", "shared_context");

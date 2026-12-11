@@ -17,6 +17,7 @@ import {
   preflightAuthenticatedContext,
   preflightCaptureContext,
   hasVisibleStartupChallenge,
+  ensureChatGPTPage,
   navigateToConversation,
   AMBIGUOUS_DISPATCH_TIMEOUT_MS,
   CAPTURE_PAGE_READY_TIMEOUT_MS,
@@ -901,10 +902,11 @@ export async function openContext(chromium, options, dependencies = {}) {
     let launched;
     try {
       const launch = dependencies.launchDedicatedChrome || launchDedicatedChrome;
-      launched = await launch(profilePath, {
+      const chromeLaunchOptions = {
         cdpPort: options.cdpPortProvided ? options.cdpPort : 0,
         initialUrl: options.initialUrl,
-      });
+      };
+      launched = await launch(profilePath, chromeLaunchOptions);
       const { browser, context } = await connectToCdpContext(chromium, launched.endpoint, options);
       const reviewPage = await findBootstrapReviewPage(context, { preferredUrl: options.initialUrl });
       if (options.initialUrl && reviewPage.url() !== options.initialUrl) {
@@ -921,6 +923,9 @@ export async function openContext(chromium, options, dependencies = {}) {
         profilePath,
         projectKey: derivedProjectKey,
         repository: options.repository,
+        chromeLaunchOptions,
+        contextIndex: options.contextIndex,
+        contextIndexProvided: options.contextIndexProvided,
       };
     } catch (error) {
       let processExited = error.chromeProcessExited === true;
@@ -1021,9 +1026,33 @@ async function waitForStartupComposer(page, timeoutMs = STARTUP_CHALLENGE_WAIT_M
   try {
     await composer.waitFor({ state: "visible", timeout: timeoutMs });
     return await composer.isVisible();
-  } catch {
+  } catch (error) {
+    if (error?.name !== "TimeoutError") throw error;
     return false;
   }
+}
+
+function startupState(evidence) {
+  if (evidence?.composerVisible) return "ready";
+  if (evidence?.loginVisible) return "authentication";
+  if (hasVisibleStartupChallenge(evidence)) return "challenge";
+  return "unavailable";
+}
+
+function startupStateError(state, evidence) {
+  const error = state === "challenge"
+    ? new Error("ChatGPT challenge remained during bounded startup recovery")
+    : state === "authentication"
+      ? new Error("ChatGPT authentication is required for the dedicated profile")
+      : new Error("ChatGPT startup did not expose a composer during bounded recovery");
+  error.code = state === "challenge"
+    ? "CHATGPT_CHALLENGE"
+    : state === "authentication"
+      ? "AUTHENTICATION_REQUIRED"
+      : "COMPOSER_UNAVAILABLE";
+  error.failureScope = "shared_context";
+  error.visibleEvidence = evidence || null;
+  return error;
 }
 
 async function restartOwnedProfile(attached, chromium) {
@@ -1059,7 +1088,7 @@ async function restartOwnedProfile(attached, chromium) {
 
   let launched;
   try {
-    launched = await launchDedicatedChrome(attached.profilePath, { cdpPort: 0 });
+    launched = await launchDedicatedChrome(attached.profilePath, attached.chromeLaunchOptions || { cdpPort: 0 });
   } catch (error) {
     if (error?.chromeProcess && error.chromeProcessExited !== true) {
       attached.chromeProcess = error.chromeProcess;
@@ -1069,8 +1098,8 @@ async function restartOwnedProfile(attached, chromium) {
   attached.chromeProcess = launched.process;
   attached.cdpEndpoint = launched.endpoint;
   const connected = await connectToCdpContext(chromium, launched.endpoint, {
-    contextIndex: DEFAULT_CONTEXT_INDEX,
-    contextIndexProvided: false,
+    contextIndex: attached.contextIndex ?? DEFAULT_CONTEXT_INDEX,
+    contextIndexProvided: attached.contextIndexProvided === true,
   });
   attached.browser = connected.browser;
   attached.context = connected.context;
@@ -1082,10 +1111,14 @@ async function preflightOwnedReviewContext(attached, chromium) {
   try {
     await preflightAuthenticatedContext(attached.context, attached.reviewPage);
   } catch (error) {
-    if (error?.code !== "CHATGPT_CHALLENGE"
-      || error.visibleEvidence?.composerVisible
-      || !hasVisibleStartupChallenge(error.visibleEvidence)
-      || !attached.profileLease) {
+    let evidence = error?.visibleEvidence || await captureVisibleEvidence(attached.reviewPage).catch(() => null);
+    let state = startupState(evidence);
+    if (state === "ready") {
+      await preflightAuthenticatedContext(attached.context, attached.reviewPage);
+      return;
+    }
+    if (state === "authentication") throw startupStateError(state, evidence);
+    if (state !== "challenge" || !attached.profileLease) {
       throw error;
     }
 
@@ -1094,36 +1127,45 @@ async function preflightOwnedReviewContext(attached, chromium) {
       return;
     }
 
-    const firstEvidence = await captureVisibleEvidence(attached.reviewPage).catch(() => null);
-    if (!hasVisibleStartupChallenge(firstEvidence)) {
-      const unresolved = new Error("ChatGPT startup did not expose a composer after the challenge cleared");
-      unresolved.code = "COMPOSER_UNAVAILABLE";
-      unresolved.failureScope = "shared_context";
-      unresolved.visibleEvidence = firstEvidence;
-      throw unresolved;
+    evidence = await captureVisibleEvidence(attached.reviewPage).catch(() => null);
+    state = startupState(evidence);
+    if (state === "ready") {
+      await preflightAuthenticatedContext(attached.context, attached.reviewPage);
+      return;
     }
+    if (state === "authentication") throw startupStateError(state, evidence);
+    if (state !== "challenge") throw startupStateError("unavailable", evidence);
 
     await restartOwnedProfile(attached, chromium);
+    try {
+      await ensureChatGPTPage(attached.reviewPage);
+    } catch (navigationError) {
+      evidence = await captureVisibleEvidence(attached.reviewPage).catch(() => null);
+      state = startupState(evidence);
+      if (state === "challenge" || state === "authentication") throw startupStateError(state, evidence);
+      throw navigationError;
+    }
     if (await waitForStartupComposer(attached.reviewPage)) {
       await preflightAuthenticatedContext(attached.context, attached.reviewPage);
       return;
     }
 
-    const finalEvidence = await captureVisibleEvidence(attached.reviewPage).catch(() => null);
-    const blocked = new Error(hasVisibleStartupChallenge(finalEvidence)
-      ? "ChatGPT challenge remained after one owned-profile restart"
-      : "ChatGPT startup did not expose a composer after one owned-profile restart");
-    blocked.code = hasVisibleStartupChallenge(finalEvidence) ? "CHATGPT_CHALLENGE" : "COMPOSER_UNAVAILABLE";
-    blocked.failureScope = "shared_context";
-    blocked.visibleEvidence = finalEvidence;
-    throw blocked;
+    evidence = await captureVisibleEvidence(attached.reviewPage).catch(() => null);
+    state = startupState(evidence);
+    if (state === "ready") {
+      await preflightAuthenticatedContext(attached.context, attached.reviewPage);
+      return;
+    }
+    throw startupStateError(state, evidence);
   }
 }
 
-export async function openReviewContext(options) {
+export async function openReviewContext(options, { onContextOpened } = {}) {
   const chromium = await loadPlaywright();
   const attached = await openContext(chromium, options);
+  let removeStartupCleanup = () => {};
   try {
+    removeStartupCleanup = onContextOpened?.(attached) || removeStartupCleanup;
     if (!options.skipPreflight) {
       if (options.captureOnly || options.existingConversationUrl) {
         await preflightCaptureContext(attached.context, attached.reviewPage);
@@ -1134,11 +1176,13 @@ export async function openReviewContext(options) {
     return attached;
   } catch (error) {
     try {
-      await closeContext(attached);
+      if (removeStartupCleanup.closeOnce) await removeStartupCleanup.closeOnce();
+      else await closeContext(attached);
     } catch (cleanupError) {
       error.cleanupError = cleanupError;
       error.message = `${errorMessage(error)}; setup cleanup failed: ${errorMessage(cleanupError)}`;
     }
+    removeStartupCleanup();
     throw error;
   }
 }
@@ -2237,6 +2281,8 @@ export async function main(argv, dependencies = {}) {
   let attached;
   let removeTerminationCleanup = () => {};
   let terminationCode = null;
+  let terminationCleanupInstalledDuringOpen = false;
+  let contextStartupInProgress = true;
   const reviewAbortController = new AbortController();
 
   try {
@@ -2255,8 +2301,20 @@ export async function main(argv, dependencies = {}) {
       error.results = allocationResults;
       throw error;
     }
-    attached = await openContextForReview(contextOptions);
-    removeTerminationCleanup = installCleanup(attached, closeAttachedContext, () => reviewAbortController.abort());
+    attached = await openContextForReview(contextOptions, {
+      onContextOpened: (ownedContext) => {
+        removeTerminationCleanup = installCleanup(ownedContext, closeAttachedContext, () => {
+          reviewAbortController.abort();
+          if (contextStartupInProgress) removeTerminationCleanup.closeOnce?.().catch(() => {});
+        });
+        terminationCleanupInstalledDuringOpen = true;
+        return removeTerminationCleanup;
+      },
+    });
+    contextStartupInProgress = false;
+    if (!terminationCleanupInstalledDuringOpen) {
+      removeTerminationCleanup = installCleanup(attached, closeAttachedContext, () => reviewAbortController.abort());
+    }
     const reopenPage = async ({ conversationUrl, page, deadlineAt } = {}) => {
       const preferredPage = page || attached.reviewPage || attached.context?.pages?.()[0];
       const capturePage = preferredPage && !isPageClosed(preferredPage)
@@ -2362,6 +2420,7 @@ export async function main(argv, dependencies = {}) {
           ...createResult({ ...review, reviewIndex: review.reviewIndex ?? index }),
           status: "skipped",
           output_dir: relative(process.cwd(), review.runOutputDir),
+          failure_code: error.code || null,
           failure_scope: "shared_context",
           failure_stage: "browser",
           failure_reason: `Skipped because the shared batch context was unavailable: ${reason}`,
@@ -2373,6 +2432,7 @@ export async function main(argv, dependencies = {}) {
       result = {
         ...summarizeBatchResults(skipped, reviews.length),
         status: "blocked",
+        failure_code: error.code || null,
         failure_scope: "shared_context",
         failure_stage: "browser",
         failure_reason: reason,
@@ -2383,6 +2443,7 @@ export async function main(argv, dependencies = {}) {
         ...createResult({ ...reviews[0], reviewIndex: reviews[0].reviewIndex ?? 0 }),
         status: "blocked",
         output_dir: relative(process.cwd(), reviews[0].runOutputDir),
+        failure_code: error.code || null,
         failure_scope: "shared_context",
         failure_stage: "browser",
         failure_reason: errorMessage(error),
