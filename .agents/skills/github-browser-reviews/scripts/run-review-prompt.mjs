@@ -95,6 +95,11 @@ export function isChallengeEvidence(evidence) {
   return /(?:cloudflare|challenge-platform|verify you are human|checking your browser|just a moment|human verification|invalid content type:\s*text\/html)/i.test(content);
 }
 
+export function hasVisibleStartupChallenge(evidence) {
+  const content = `${evidence?.pageTitle || ""} ${evidence?.visibleText || ""}`;
+  return /(?:cloudflare|verify you are human|checking your browser|just a moment|human verification)/i.test(content);
+}
+
 function assertPrompt(prompt) {
   if (typeof prompt !== "string" || prompt.trim() === "") {
     throw new Error("prompt must be a non-empty string");
@@ -220,7 +225,7 @@ export async function preflightAuthenticatedContext(context, existingPage = null
       await page.goto(CHATGPT_URL, { timeout: COMPOSER_READINESS_TIMEOUT_MS });
     }
     const evidence = await captureVisibleEvidence(page);
-    if (evidence?.challengeDetected) {
+    if (evidence?.challengeDetected && !evidence.composerVisible) {
       const error = new ReviewPromptError("ChatGPT challenge page blocked the authenticated profile", "shared_context");
       error.code = "CHATGPT_CHALLENGE";
       error.visibleEvidence = evidence;

@@ -16,6 +16,7 @@ import {
   runReviewPromptInNewTab,
   preflightAuthenticatedContext,
   preflightCaptureContext,
+  hasVisibleStartupChallenge,
   navigateToConversation,
   AMBIGUOUS_DISPATCH_TIMEOUT_MS,
   CAPTURE_PAGE_READY_TIMEOUT_MS,
@@ -36,6 +37,7 @@ const DEFAULT_CDP_PORT = 9222;
 const CDP_STARTUP_TIMEOUT_MS = 15000;
 const CDP_POLL_INTERVAL_MS = 100;
 const PROCESS_EXIT_TIMEOUT_MS = 5000;
+const STARTUP_CHALLENGE_WAIT_MS = 15000;
 const DEFAULT_OUTPUT_DIR = "review-output";
 const SUPPORTED_BATCH_MODES = new Set(["sequential", "parallel"]);
 const PROFILE_LEASE_SUFFIX = ".codex-review-profile.lock";
@@ -1014,6 +1016,110 @@ export async function findBootstrapReviewPage(context, { timeoutMs = 5000, pollI
   }
 }
 
+async function waitForStartupComposer(page, timeoutMs = STARTUP_CHALLENGE_WAIT_MS) {
+  const composer = page.getByRole("textbox", { name: "Ask ChatGPT" }).first();
+  try {
+    await composer.waitFor({ state: "visible", timeout: timeoutMs });
+    return await composer.isVisible();
+  } catch {
+    return false;
+  }
+}
+
+async function restartOwnedProfile(attached, chromium) {
+  if (!attached?.profileLease || !attached.profilePath) {
+    throw new Error("Startup challenge recovery requires an owned profile lease");
+  }
+
+  if (attached.ownsContext) {
+    if (attached.context) await attached.context.close();
+    attached.context = null;
+    attached.reviewPage = null;
+    attached.contextClosed = true;
+    attached.context = await chromium.launchPersistentContext(attached.profilePath, {
+      headless: false,
+      executablePath: resolveChromeExecutable(),
+    });
+    attached.contextClosed = false;
+    attached.reviewPage = await findBootstrapReviewPage(attached.context);
+    return;
+  }
+
+  if (!attached.chromeProcess) {
+    throw new Error("Startup challenge recovery cannot restart a browser process it does not own");
+  }
+  if (attached.browser) await attached.browser.close();
+  attached.browser = null;
+  if (!attached.chromeProcess.killed) attached.chromeProcess.kill?.();
+  await waitForProcessExit(attached.chromeProcess);
+  attached.chromeProcess = null;
+  attached.context = null;
+  attached.reviewPage = null;
+  attached.contextClosed = true;
+
+  let launched;
+  try {
+    launched = await launchDedicatedChrome(attached.profilePath, { cdpPort: 0 });
+  } catch (error) {
+    if (error?.chromeProcess && error.chromeProcessExited !== true) {
+      attached.chromeProcess = error.chromeProcess;
+    }
+    throw error;
+  }
+  attached.chromeProcess = launched.process;
+  attached.cdpEndpoint = launched.endpoint;
+  const connected = await connectToCdpContext(chromium, launched.endpoint, {
+    contextIndex: DEFAULT_CONTEXT_INDEX,
+    contextIndexProvided: false,
+  });
+  attached.browser = connected.browser;
+  attached.context = connected.context;
+  attached.contextClosed = false;
+  attached.reviewPage = await findBootstrapReviewPage(attached.context);
+}
+
+async function preflightOwnedReviewContext(attached, chromium) {
+  try {
+    await preflightAuthenticatedContext(attached.context, attached.reviewPage);
+  } catch (error) {
+    if (error?.code !== "CHATGPT_CHALLENGE"
+      || error.visibleEvidence?.composerVisible
+      || !hasVisibleStartupChallenge(error.visibleEvidence)
+      || !attached.profileLease) {
+      throw error;
+    }
+
+    if (await waitForStartupComposer(attached.reviewPage)) {
+      await preflightAuthenticatedContext(attached.context, attached.reviewPage);
+      return;
+    }
+
+    const firstEvidence = await captureVisibleEvidence(attached.reviewPage).catch(() => null);
+    if (!hasVisibleStartupChallenge(firstEvidence)) {
+      const unresolved = new Error("ChatGPT startup did not expose a composer after the challenge cleared");
+      unresolved.code = "COMPOSER_UNAVAILABLE";
+      unresolved.failureScope = "shared_context";
+      unresolved.visibleEvidence = firstEvidence;
+      throw unresolved;
+    }
+
+    await restartOwnedProfile(attached, chromium);
+    if (await waitForStartupComposer(attached.reviewPage)) {
+      await preflightAuthenticatedContext(attached.context, attached.reviewPage);
+      return;
+    }
+
+    const finalEvidence = await captureVisibleEvidence(attached.reviewPage).catch(() => null);
+    const blocked = new Error(hasVisibleStartupChallenge(finalEvidence)
+      ? "ChatGPT challenge remained after one owned-profile restart"
+      : "ChatGPT startup did not expose a composer after one owned-profile restart");
+    blocked.code = hasVisibleStartupChallenge(finalEvidence) ? "CHATGPT_CHALLENGE" : "COMPOSER_UNAVAILABLE";
+    blocked.failureScope = "shared_context";
+    blocked.visibleEvidence = finalEvidence;
+    throw blocked;
+  }
+}
+
 export async function openReviewContext(options) {
   const chromium = await loadPlaywright();
   const attached = await openContext(chromium, options);
@@ -1022,7 +1128,7 @@ export async function openReviewContext(options) {
       if (options.captureOnly || options.existingConversationUrl) {
         await preflightCaptureContext(attached.context, attached.reviewPage);
       } else {
-        await preflightAuthenticatedContext(attached.context, attached.reviewPage);
+        await preflightOwnedReviewContext(attached, chromium);
       }
     }
     return attached;
@@ -1042,7 +1148,7 @@ export async function closeContext(attached) {
   if (!attached) return;
   const { browser, context, ownsContext, page, profileLease, chromeProcess } = attached;
   let cleanupError;
-  let ownedContextClosed = !ownsContext;
+  let ownedContextClosed = !ownsContext || attached.contextClosed === true;
   let chromeProcessExited = !chromeProcess;
   try {
     if (ownsContext && context) {
