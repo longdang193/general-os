@@ -447,7 +447,9 @@ challenge and the composer is absent, the runner waits up to 15 seconds for the
 composer. If the challenge remains, it restarts that same owned profile once
 while retaining the profile lease, navigates the selected page to ChatGPT, then
 waits up to 15 seconds for the composer. Startup cleanup remains installed
-through the recovery attempt.
+through the recovery attempt. A termination request cancels recovery; the same
+startup owner finishes its current browser operation before cleaning up and
+releasing the lease.
 This adds no delay to normal startup, does not apply to capture-only or
 externally attached contexts, and never runs after review transactions begin.
 If startup still cannot proceed, the runner records the visible challenge or

@@ -442,13 +442,23 @@ either `.mjs` helper to that VM as a raw file.
 
 ### Cloudflare or human-verification handoff
 
-If the automatic dedicated TCP-CDP attempt encounters a Cloudflare or
-human-verification loop, an HTML challenge page, or a pre-submission
-`Invalid content type: text/html` diagnostic, stop the attempt. Do not retry,
-refresh, resubmit, clear cookies or site data, switch profiles, use Incognito,
-or solve/bypass a CAPTCHA. The runner records challenge evidence (including
-page title and challenge iframe URLs) and fails before any refresh or submit
-attempt when that evidence is visible.
+Before a review batch starts, if the owned profile visibly shows a startup
+challenge and the composer is absent, the runner waits up to 15 seconds for the
+composer. If the challenge remains, it restarts that same owned profile once
+while retaining the profile lease, navigates the selected page to ChatGPT, then
+waits up to 15 seconds for the composer. Startup cleanup remains installed
+through the recovery attempt. A termination request cancels recovery; the same
+startup owner finishes its current browser operation before cleaning up and
+releasing the lease.
+This adds no delay to normal startup, does not apply to capture-only or
+externally attached contexts, and never runs after review transactions begin.
+If startup still cannot proceed, the runner records the visible challenge or
+unresolved composer state and stops. It does not submit or retry a prompt.
+
+For challenge failures outside that bounded startup recovery, stop the attempt.
+Do not repeatedly refresh, resubmit, clear cookies or site data, switch
+profiles, use Incognito, or solve/bypass a CAPTCHA. The runner records challenge
+evidence (including page title and challenge iframe URLs).
 
 Use the no-CDP recovery below only as an operator handoff. Completing the
 challenge in ordinary Chrome does not turn that browser into a runner session:

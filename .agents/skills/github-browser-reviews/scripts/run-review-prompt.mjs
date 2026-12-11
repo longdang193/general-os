@@ -219,7 +219,10 @@ export async function captureVisibleEvidence(page) {
 
 export async function ensureChatGPTPage(page) {
   if (!page.url().startsWith("https://chatgpt.com/")) {
-    await page.goto(CHATGPT_URL, { timeout: COMPOSER_READINESS_TIMEOUT_MS });
+    await page.goto(CHATGPT_URL, {
+      timeout: COMPOSER_READINESS_TIMEOUT_MS,
+      waitUntil: "domcontentloaded",
+    });
   }
   return page;
 }
