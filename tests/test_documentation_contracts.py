@@ -10,18 +10,22 @@ def test_documentation_explains_fact_ownership_and_boundaries():
         encoding="utf-8"
     )
     deployment = (root / "docs" / "deployment.md").read_text(encoding="utf-8")
+    runtime_adapters = (root / "docs" / "runtime-adapters.md").read_text(encoding="utf-8")
 
     for text in (architecture, migration):
         assert "state/coordination.json" in text
         assert "Codex" in text
         assert "Orca" in text
         assert "Git" in text
-    for term in ("Codex", "Git", "managed.json", "seed-only", "--strict-migration"):
+    for term in ("Codex", "Git", "managed.json", "~/.agents/skills/"):
         assert term in deployment
     assert "read-only" in migration
     assert "managed.json" in deployment
-    assert "seed-only" in deployment
-    assert "--strict-migration" in deployment
+    assert "does not seed or synchronize consumer repositories" in deployment
+    assert "providers/codex/rules/*.rules" in deployment
+    assert "~/.gemini/config/rules/" in deployment
+    assert "~/.gemini/config/GEMINI.md" in deployment
+    assert "preserve content outside their" not in runtime_adapters
 
 
 def test_documentation_keeps_native_specification_and_direct_work_native():
@@ -628,8 +632,7 @@ def test_architecture_contract_keeps_project_and_runtime_ownership_separate():
 
     assert "~/.agents/skills/" in deployment
     assert "~/.agents/general-os/" in deployment
-    assert "seed-only" in deployment
-    assert "state/coordination.json` is never seeded" in deployment
+    assert "does not seed or synchronize consumer repositories" in deployment
 
 
 def test_native_first_architecture_rejects_routine_general_os_gates():
@@ -883,7 +886,9 @@ def test_maintained_skills_use_minimal_frontmatter_and_no_generated_rules():
             for line in frontmatter.splitlines()
             if ":" in line
         }
-        assert fields == {"name", "description"}, path
+        assert fields in ({"name", "description"}, {"name", "description", "scope"}), path
+        if "scope" in fields:
+            assert "scope: repository" in frontmatter, path
         assert next(line.split(":", 1)[1].strip() for line in frontmatter.splitlines() if line.startswith("name:")) == skill_dir.name
 
 
@@ -927,6 +932,11 @@ def test_deployment_sources_include_complete_runtime_skill_directories():
     root = Path(__file__).parents[1]
     skill_root = root / ".agents" / "skills"
     assert all((path / "SKILL.md").is_file() for path in skill_root.iterdir())
+    packaged_skills = root / "src" / "general_os" / "assets" / "skills"
+    for source_skill in skill_root.iterdir():
+        frontmatter = (source_skill / "SKILL.md").read_text(encoding="utf-8").split("---\n", 2)[1]
+        repository_only = "scope: repository" in frontmatter
+        assert (packaged_skills / source_skill.name).exists() == (not repository_only)
     development = root / "docs" / "skill-development" / "systematic-debugging"
     assert sorted(path.name for path in development.iterdir()) == [
         "CREATION-LOG.md",

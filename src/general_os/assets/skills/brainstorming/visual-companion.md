@@ -28,13 +28,17 @@ A question *about* a UI topic is not automatically a visual question. "What kind
 
 The server watches a directory for HTML files and serves the newest one to the browser. You write HTML content, the user sees it in their browser and can click to select options. Selections are recorded to a `.events` file that you read on your next turn.
 
+Resolve the directory containing this guide's `SKILL.md` and set `SKILL_DIR`
+to that path. The bundled shell scripts are shipped without executable file
+permissions; invoke them through `bash`.
+
 **Content fragments vs full documents:** If your HTML file starts with `<!DOCTYPE` or `<html`, the server serves it as-is (just injects the helper script). Otherwise, the server automatically wraps your content in the frame template — adding the header, CSS theme, selection indicator, and all interactive infrastructure. **Write content fragments by default.** Only write full documents when you need complete control over the page.
 
 ## Starting a Session
 
 ```bash
 # Start server with persistence (mockups saved to project)
-scripts/start-server.sh --project-dir /path/to/project
+bash "$SKILL_DIR/scripts/start-server.sh" --project-dir /path/to/project
 
 # Returns: {"type":"server-started","port":52341,"url":"http://localhost:52341",
 #           "screen_dir":"/path/to/project/.superpowers/brainstorm/12345-1706000000"}
@@ -44,14 +48,14 @@ Save `screen_dir` from the response. Tell user to open the URL.
 
 **Finding connection info:** The server writes its startup JSON to `$SCREEN_DIR/.server-info`. If you launched the server in the background and didn't capture stdout, read that file to get the URL and port. When using `--project-dir`, check `<project>/.superpowers/brainstorm/` for the session directory.
 
-**Note:** Pass the project root as `--project-dir` so mockups persist in `.superpowers/brainstorm/` and survive server restarts. Without it, files go to `/tmp` and get cleaned up. Remind the user to add `.superpowers/` to `.gitignore` if it's not already there.
+**Note:** Pass the project root as `--project-dir` so mockups persist in `.superpowers/brainstorm/` and survive server restarts. Without it, files go to `/tmp`. Stopping the server preserves session files in either location. Remind the user to add `.superpowers/` to `.gitignore` if it's not already there.
 
 **Launching the server by platform:**
 
 **Claude Code (macOS / Linux):**
 ```bash
 # Default mode works — the script backgrounds the server itself
-scripts/start-server.sh --project-dir /path/to/project
+bash "$SKILL_DIR/scripts/start-server.sh" --project-dir /path/to/project
 ```
 
 **Claude Code (Windows):**
@@ -59,25 +63,26 @@ scripts/start-server.sh --project-dir /path/to/project
 # Windows auto-detects and uses foreground mode, which blocks the tool call.
 # Use run_in_background: true on the Bash tool call so the server survives
 # across conversation turns.
-scripts/start-server.sh --project-dir /path/to/project
+bash "$SKILL_DIR/scripts/start-server.sh" --project-dir /path/to/project
 ```
 When calling this via the Bash tool, set `run_in_background: true`. Then read `$SCREEN_DIR/.server-info` on the next turn to get the URL and port.
 
 **Codex:**
 ```bash
-# Codex reaps background processes. The script auto-detects CODEX_CI and
-# switches to foreground mode. Run it normally — no extra flags needed.
-scripts/start-server.sh --project-dir /path/to/project
+# The script auto-detects CODEX_CI and switches to foreground mode. Launch it
+# with Codex's persistent/background process mechanism and wait only for startup
+# output or `.server-info`; do not wait for the long-running server to exit.
+bash "$SKILL_DIR/scripts/start-server.sh" --project-dir /path/to/project
 ```
 
 **Gemini CLI:**
 ```bash
-# Use --foreground and set is_background: true on your shell tool call
-# so the process survives across turns
-scripts/start-server.sh --project-dir /path/to/project --foreground
+# Use --foreground and the shell tool's background mode so the process survives
+# across turns. Wait only for startup output or `.server-info`.
+bash "$SKILL_DIR/scripts/start-server.sh" --project-dir /path/to/project --foreground
 ```
 
-**Other environments:** The server must keep running in the background across conversation turns. If your environment reaps detached processes, use `--foreground` and launch the command with your platform's background execution mechanism.
+**Other environments:** The server must keep running in the background across conversation turns. If your environment reaps detached processes, use `--foreground` and launch through the active runtime's persistent/background execution mechanism. Read `.server-info` for connection details without waiting for the server process to exit.
 
 Keep the server bound to loopback. For remote/containerized setups, use an
 authorized port-forwarding mechanism; do not expose the unauthenticated server
@@ -87,7 +92,7 @@ in returned URL JSON and does not change the bind address.
 ## The Loop
 
 1. **Check server is alive**, then **write HTML** to a new file in `screen_dir`:
-   - Before each write, check that `$SCREEN_DIR/.server-info` exists. If it doesn't (or `.server-stopped` exists), the server has shut down — restart it with `start-server.sh` before continuing. The server auto-exits after 30 minutes of inactivity.
+   - Before each write, check that `$SCREEN_DIR/.server-info` exists. If it doesn't (or `.server-stopped` exists), the server has shut down — restart it with `bash "$SKILL_DIR/scripts/start-server.sh"` before continuing. The server auto-exits after 30 minutes of inactivity.
    - Use semantic filenames: `platform.html`, `visual-style.html`, `layout.html`
    - **Never reuse filenames** — each screen gets a fresh file
    - Use Write tool — **never use cat/heredoc** (dumps noise into terminal)
@@ -269,12 +274,14 @@ If `.events` doesn't exist, the user didn't interact with the browser — use on
 ## Cleaning Up
 
 ```bash
-scripts/stop-server.sh $SCREEN_DIR
+bash "$SKILL_DIR/scripts/stop-server.sh" "$SCREEN_DIR"
 ```
 
-If the session used `--project-dir`, mockup files persist in `.superpowers/brainstorm/` for later reference. Only `/tmp` sessions get deleted on stop.
+Stopping the server preserves session files whether they are under
+`.superpowers/brainstorm/` or `/tmp`. Remove disposable session files only when
+safe under the applicable artifact-cleanup guidance.
 
 ## Reference
 
-- Frame template (CSS reference): `scripts/frame-template.html`
-- Helper script (client-side): `scripts/helper.js`
+- Frame template (CSS reference): `$SKILL_DIR/scripts/frame-template.html`
+- Helper script (client-side): `$SKILL_DIR/scripts/helper.js`

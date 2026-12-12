@@ -107,7 +107,6 @@ def run_deploy(args: argparse.Namespace) -> int:
         dry_run=args.dry_run,
         check=args.check,
         prune=args.prune,
-        strict_migration=args.strict_migration,
         replace_local_files=args.replace_local or (),
     )
     _print(report)
@@ -156,7 +155,6 @@ def build_parser() -> argparse.ArgumentParser:
     deploy_command.add_argument("--dry-run", action="store_true")
     deploy_command.add_argument("--check", action="store_true")
     deploy_command.add_argument("--prune", action="store_true")
-    deploy_command.add_argument("--strict-migration", action="store_true")
     deploy_command.add_argument(
         "--replace-local",
         action="append",

@@ -169,7 +169,7 @@ Inspect smallest evidence set needed to understand:
 - affected maintained contracts, specifications, and ownership boundaries
 - applicable native or existing repository capabilities
 - constraints imposed by compatibility, security, accessibility, performance, publication, or external systems
-- for material front-end scope, guidance from the selected applicable design skill under `docs/rules/frontend-ui.md`, plus explicit responsive, theme, accessibility, and affected-state acceptance criteria
+- for material front-end scope, guidance from the selected applicable design skill under [`docs/rules/frontend-ui.md`](docs/rules/frontend-ui.md), plus explicit responsive, theme, accessibility, and affected-state acceptance criteria
 
 Do not design from guessed repository behavior.
 

@@ -276,14 +276,14 @@ def test_orca_smoke_returns_nonzero_for_failed_probe(monkeypatch, capsys):
     assert output["message"] == "bad"
 
 
-def test_deploy_cli_emits_json_and_passes_boundary_options(monkeypatch, capsys):
+def test_deploy_cli_emits_json_for_central_install(monkeypatch, capsys):
     calls = []
 
-    def fake_deploy(repo, **kwargs):
-        calls.append((repo, kwargs))
+    def fake_deploy(**kwargs):
+        calls.append(kwargs)
         return (
             0,
-            {"status": "dry-run", "repo_root": repo, "adapter": kwargs["adapter"]},
+            {"status": "dry-run", "repo_root": None, "adapter": kwargs["adapter"]},
         )
 
     monkeypatch.setattr(
@@ -292,15 +292,16 @@ def test_deploy_cli_emits_json_and_passes_boundary_options(monkeypatch, capsys):
         fake_deploy,
     )
 
-    assert main(["deploy", "--repo", "project", "--adapter", "codex", "--dry-run"]) == 0
+    assert main(["deploy", "--adapter", "codex", "--dry-run"]) == 0
 
     assert json.loads(capsys.readouterr().out) == {
         "adapter": "codex",
-        "repo_root": "project",
+        "repo_root": None,
         "status": "dry-run",
     }
-    assert calls[0][0] == "project"
-    assert calls[0][1]["adopt"] is True
+    assert calls[0]["adapter"] == "codex"
+    assert calls[0]["dry_run"] is True
+    assert "repo_root" not in calls[0]
 
 
 def test_deploy_cli_defaults_to_central_only(monkeypatch, capsys):
@@ -308,20 +309,24 @@ def test_deploy_cli_defaults_to_central_only(monkeypatch, capsys):
     monkeypatch.setattr(
         cli,
         "deploy",
-        lambda repo, **kwargs: (calls.append((repo, kwargs)) or (0, {"repo_root": repo})),
+        lambda **kwargs: (calls.append(kwargs) or (0, {"repo_root": None})),
     )
 
     assert main(["deploy", "--dry-run"]) == 0
     assert json.loads(capsys.readouterr().out) == {"repo_root": None}
-    assert calls[0][0] is None
-    assert calls[0][1]["adopt"] is False
+    assert "repo_root" not in calls[0]
+
+
+def test_deploy_cli_rejects_consumer_repository_option():
+    with pytest.raises(SystemExit):
+        main(["deploy", "--repo", ".", "--dry-run"])
 
 def test_deploy_cli_passes_explicit_local_replacements(monkeypatch, capsys):
     calls = []
     monkeypatch.setattr(
         cli,
         "deploy",
-        lambda repo, **kwargs: (calls.append((repo, kwargs)) or (0, {"repo_root": repo})),
+        lambda **kwargs: (calls.append(kwargs) or (0, {"repo_root": None})),
     )
 
     assert main([
@@ -333,7 +338,7 @@ def test_deploy_cli_passes_explicit_local_replacements(monkeypatch, capsys):
         "--dry-run",
     ]) == 0
     assert json.loads(capsys.readouterr().out) == {"repo_root": None}
-    assert calls[0][1]["replace_local_files"] == [
+    assert calls[0]["replace_local_files"] == [
         "skills/demo/SKILL.md",
         "docs/rules/example.md",
     ]

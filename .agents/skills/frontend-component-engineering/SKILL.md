@@ -7,7 +7,7 @@ description: Use when stateful frontend components or pages need decisions about
 
 ## Role
 
-Implement approved UI behavior using smallest component and state structure with one owner per fact and clear failure behavior. Visual direction, accessibility, responsive layout, and rendered evidence remain in `docs/rules/frontend-ui.md` and the selected applicable design skill.
+Implement approved UI behavior using smallest component and state structure with one owner per fact and clear failure behavior. Visual direction, accessibility, responsive layout, and rendered evidence remain in [`docs/rules/frontend-ui.md`](docs/rules/frontend-ui.md) and the selected applicable design skill.
 
 ## When To Use
 
@@ -44,8 +44,8 @@ A searchable table whose filters, sort, page, and tab must survive refresh and s
 - verify deep links, refresh, and Back/Forward when URL state is involved
 - verify pending, retry, duplicate submission, failure restoration, and server reconciliation for mutations
 - add the smallest focused regression check using existing test tooling
-- follow `docs/rules/frontend-ui.md` for browser and accessibility evidence
-- use external documentation capability only when active executor exposes it for version-specific framework or accessibility-library questions not answered by pinned project sources; read `docs/runtime-adapters.md` only for runtime-boundary questions
+- follow [`docs/rules/frontend-ui.md`](docs/rules/frontend-ui.md) for browser and accessibility evidence
+- use external documentation capability only when active executor exposes it for version-specific framework or accessibility-library questions not answered by pinned project sources; read [`docs/runtime-adapters.md`](docs/runtime-adapters.md) only for runtime-boundary questions
 
 ## Common Mistakes
 

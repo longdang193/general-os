@@ -15,7 +15,7 @@ general-os = "general_os.cli:main"
 where = ["src"]
 
 [tool.setuptools.package-data]
-general_os = ["assets/global/**/*", "assets/skills/**/*", "assets/docs/**/*"]
+general_os = ["assets/global/**/*", "assets/skills/**/*", "assets/docs/**/*", "assets/rules/**/*"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

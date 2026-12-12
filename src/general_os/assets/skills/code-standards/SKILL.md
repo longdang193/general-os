@@ -42,7 +42,7 @@ When repository convention conflicts with generic advice, preserve repository co
 
 When compatibility depends on an unfamiliar external GitHub repository, use the
 active runtime's configured external-repository evidence capability. Pinned
-source remains authoritative; read `docs/runtime-adapters.md` only when the
+source remains authoritative; read [`docs/runtime-adapters.md`](docs/runtime-adapters.md) only when the
 question concerns a Codex/Orca execution boundary.
 
 Before editing:
@@ -172,7 +172,7 @@ Do not claim quality from review alone. Fresh executable evidence owns completio
 ## Guardrails
 
 - Preserve security, accessibility, data safety, and explicit requirements.
-- For material front-end work, follow `docs/rules/frontend-ui.md` and use the selected applicable design skill.
+- For material front-end work, follow [`docs/rules/frontend-ui.md`](docs/rules/frontend-ui.md) and use the selected applicable design skill.
 - For material backend behavior changes, use `backend-verification` for direct proof independent of consumers.
 - For explicit performance requirements or measured regressions, use `performance-optimization`; do not invent universal budgets or optimize without comparable evidence.
 - For frontend-to-backend contract wiring, use `full-stack-integration`; colocated notes may map contracts to UI states but must not duplicate canonical transport schemas.

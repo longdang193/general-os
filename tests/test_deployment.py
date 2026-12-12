@@ -11,11 +11,13 @@ from general_os.deployment import DeploymentError, deploy
 
 def make_source(root: Path) -> None:
     files = {
-        ".agents/skills/demo/SKILL.md": "---\nname: demo\ndescription: Use when testing.\n---\nSee `docs/rules/example.md`, `docs/templates/example.md`, and `docs/runtime-adapters.md`.\n",
+        ".agents/skills/demo/SKILL.md": "---\nname: demo\ndescription: Use when testing.\n---\nSee [`docs/rules/example.md`](docs/rules/example.md), [`docs/templates/example.md`](docs/templates/example.md), and [`docs/runtime-adapters.md`](docs/runtime-adapters.md).\n",
         ".agents/skills/demo/scripts/helper.txt": "complete skill directory\n",
         "docs/rules/example.md": "shared rule\n",
         "docs/templates/example.md": "shared template\n",
         "docs/runtime-adapters.md": "adapter boundary\n",
+        "providers/codex/rules/default.rules": 'prefix_rule(pattern=["git", "status"], decision="allow")\n',
+        "global/AGENTS.md": "# Global instructions\n",
         "AGENTS.md": "project guidance\n",
         "agents/high.toml": 'name = "high"\n',
         "agents/low.toml": 'name = "low"\n',
@@ -33,10 +35,12 @@ def make_source(root: Path) -> None:
 
 
 def run_apply(source: Path, project: Path, home: Path, **kwargs):
-    return deploy(project, source_root=source, home=home, adopt=True, **kwargs)
+    # Keep the consumer path in the helper so tests can prove deployment never
+    # mutates repository-local guidance or project files.
+    return deploy(source_root=source, home=home, **kwargs)
 
 
-def test_first_install_copies_complete_skills_and_seeds_only_absent_project_files(tmp_path):
+def test_first_install_copies_shared_assets_without_seeding_consumer_files(tmp_path):
     source = tmp_path / "source"
     project = tmp_path / "project"
     home = tmp_path / "home"
@@ -48,21 +52,24 @@ def test_first_install_copies_complete_skills_and_seeds_only_absent_project_file
 
     assert code == 0
     assert report["status"] == "applied"
-    central = home / ".agents" / "general-os"
+    central = home / ".agents"
     skills = home / ".agents" / "skills"
     installed = (skills / "demo/SKILL.md").read_text(encoding="utf-8")
-    assert "See `docs/rules/example.md`" not in installed
-    assert "See `docs/templates/example.md`" not in installed
+    assert "See [`docs/rules/example.md`]" in installed
+    assert "See [`docs/templates/example.md`]" in installed
     assert (skills / "demo/scripts/helper.txt").exists()
     assert str(central / "docs" / "rules" / "example.md").replace("\\", "/") in installed
     assert str(central / "docs" / "templates" / "example.md").replace("\\", "/") in installed
-    assert (project / "AGENTS.md").read_text(encoding="utf-8") == "project guidance\n"
-    assert (project / "agents/review.toml").exists()
-    assert (project / "agents/ui.toml").exists()
-    assert not (project / "state/coordination.json").exists()
-    adoption = json.loads((project / "repo_config/general-os.lock.json").read_text())
-    assert set(adoption) == {"schema_version", "adopted_from", "adopted_revision", "seeded_paths"}
-    assert "runtime_ids" not in json.dumps(adoption)
+    assert str(central / "docs" / "runtime-adapters.md").replace("\\", "/") in installed
+    assert (home / ".codex/AGENTS.md").read_text(encoding="utf-8") == "# Global instructions\n"
+    assert (home / ".codex/rules/default.rules").read_text(encoding="utf-8") == (
+        'prefix_rule(pattern=["git", "status"], decision="allow")\n'
+    )
+    assert not (project / "AGENTS.md").exists()
+    assert not (project / "repo_config").exists()
+    assert (central / "managed.json").is_file()
+    lock = json.loads((central / "managed.json").read_text(encoding="utf-8"))
+    assert report["manifest_digest"] == lock["manifest_digest"]
 
     check_code, check_report = run_apply(source, project, home, check=True)
     assert check_code == 0
@@ -81,7 +88,7 @@ def test_dry_run_does_not_write(tmp_path):
 
     assert code == 0
     assert report["status"] == "dry-run"
-    assert not (home / ".agents" / "general-os").exists()
+    assert not (home / ".agents" / "managed.json").exists()
     assert not (project / "repo_config").exists()
 
 
@@ -100,7 +107,7 @@ def test_central_only_deploy_does_not_mutate_project(tmp_path):
     assert report["repo_root"] is None
     assert (project / "AGENTS.md").read_text(encoding="utf-8") == "local project guidance\n"
     assert not (project / "repo_config").exists()
-    assert (home / ".agents/general-os/managed.json").exists()
+    assert (home / ".agents/managed.json").exists()
 
 
 def test_central_deploy_preserves_unrelated_shared_skills(tmp_path):
@@ -119,21 +126,24 @@ def test_central_deploy_preserves_unrelated_shared_skills(tmp_path):
     assert (home / ".agents/skills/demo/SKILL.md").exists()
 
 
-def test_project_adoption_discovers_new_profile_files(tmp_path):
+def test_consumer_repository_targets_and_adoption_are_rejected(tmp_path):
     source = tmp_path / "source"
     project = tmp_path / "project"
     home = tmp_path / "home"
     source.mkdir()
     project.mkdir()
     make_source(source)
-    future_profile = source / "agents/future.toml"
-    future_profile.write_text('name = "future"\nprovider = "native"\n', encoding="utf-8")
+    local_agents = project / "AGENTS.md"
+    local_agents.write_text("consumer-owned guidance\n", encoding="utf-8")
 
-    code, _ = run_apply(source, project, home)
+    with pytest.raises(DeploymentError, match="Project Kit adoption is deprecated"):
+        deploy(project, source_root=source, home=home)
+    with pytest.raises(DeploymentError, match="Project Kit adoption is deprecated"):
+        deploy(source_root=source, home=home, adopt=True)
 
-    assert code == 0
-    assert (project / "agents/future.toml").read_text(encoding="utf-8") == future_profile.read_text(encoding="utf-8")
-
+    assert local_agents.read_text(encoding="utf-8") == "consumer-owned guidance\n"
+    assert not (project / "repo_config").exists()
+    assert not (home / ".agents/managed.json").exists()
 
 def test_shared_skill_updates_and_conflicts_are_checked_at_runtime_discovery_path(tmp_path):
     source = tmp_path / "source"
@@ -196,21 +206,12 @@ def test_replace_local_reconciles_only_explicit_central_file(tmp_path):
     assert check_code == 0
     assert check_report["status"] == "healthy"
 
-def test_replace_local_rejects_project_adoption_and_unknown_paths(tmp_path):
+def test_replace_local_rejects_unknown_paths(tmp_path):
     source = tmp_path / "source"
-    project = tmp_path / "project"
     home = tmp_path / "home"
     source.mkdir()
-    project.mkdir()
     make_source(source)
 
-    with pytest.raises(DeploymentError, match="central deployment only"):
-        run_apply(
-            source,
-            project,
-            home,
-            replace_local_files=["skills/demo/SKILL.md"],
-        )
     with pytest.raises(DeploymentError, match="not a central source"):
         deploy(
             source_root=source,
@@ -233,51 +234,144 @@ def test_packaged_assets_support_central_deployment(tmp_path):
     assert report["source_revision"].startswith("package-")
 
 
-def test_project_adoption_is_inert_after_existing_lock(tmp_path):
+def test_shipped_skill_shared_references_resolve_to_installed_docs(tmp_path):
+    source = Path(__file__).parents[1] / ".agents/skills/backend-verification/SKILL.md"
+    central = tmp_path / ".agents"
+
+    rewritten = deployment._rewrite_skill_references(source.read_bytes(), central).decode("utf-8")
+
+    assert "[`docs/runtime-adapters.md`](" in rewritten
+    assert (central / "docs/runtime-adapters.md").as_posix() in rewritten
+
+
+def test_codex_rule_replacement_and_provider_instructions_are_whole_file(tmp_path):
     source = tmp_path / "source"
-    project = tmp_path / "project"
     home = tmp_path / "home"
     source.mkdir()
-    project.mkdir()
     make_source(source)
-    run_apply(source, project, home)
+    deploy(source_root=source, home=home)
+    deploy(source_root=source, home=home, adapter="antigravity")
 
-    seeded = project / "AGENTS.md"
-    seeded.write_text("project choice\n", encoding="utf-8")
-    (project / "custom.md").write_text("project choice\n", encoding="utf-8")
-    (source / "AGENTS.md").write_text("changed package guidance\n", encoding="utf-8")
+    codex_instructions = home / ".codex/AGENTS.md"
+    antigravity_instructions = home / ".gemini/AGENTS.md"
+    codex_rules = home / ".codex/rules/default.rules"
+    codex_instructions.write_text("Codex local content\n", encoding="utf-8")
+    antigravity_instructions.write_text("Antigravity local content\n", encoding="utf-8")
+    codex_rules.write_text("Codex local rule\n", encoding="utf-8")
+    (source / "global/AGENTS.md").write_text("# Canonical global instructions\n", encoding="utf-8")
+    (source / "providers/codex/rules/default.rules").write_text(
+        'prefix_rule(pattern=["git", "diff"], decision="allow")\n', encoding="utf-8"
+    )
 
-    code, report = run_apply(source, project, home, check=True)
-
+    replacements = ["instructions/codex/AGENTS.md", "rules/codex/default.rules"]
+    code, preview = deploy(
+        source_root=source,
+        home=home,
+        dry_run=True,
+        replace_local_files=replacements,
+    )
     assert code == 0
-    assert report["status"] == "healthy"
-    assert seeded.read_text(encoding="utf-8") == "project choice\n"
-    assert (project / "custom.md").exists()
+    assert preview["status"] == "dry-run"
+    assert codex_instructions.read_text(encoding="utf-8") == "Codex local content\n"
+    assert codex_rules.read_text(encoding="utf-8") == "Codex local rule\n"
 
-    seeded.unlink()
-    code, report = run_apply(source, project, home, check=True)
-
+    code, _ = deploy(source_root=source, home=home, replace_local_files=replacements)
     assert code == 0
-    assert report["status"] == "healthy"
-    assert not seeded.exists()
+    assert codex_instructions.read_text(encoding="utf-8") == "# Canonical global instructions\n"
+    assert codex_rules.read_text(encoding="utf-8") == (
+        'prefix_rule(pattern=["git", "diff"], decision="allow")\n'
+    )
+
+    code, preview = deploy(
+        source_root=source,
+        home=home,
+        adapter="antigravity",
+        dry_run=True,
+        replace_local_files=["instructions/antigravity/AGENTS.md"],
+    )
+    assert code == 0
+    assert preview["status"] == "dry-run"
+    code, _ = deploy(
+        source_root=source,
+        home=home,
+        adapter="antigravity",
+        replace_local_files=["instructions/antigravity/AGENTS.md"],
+    )
+    assert code == 0
+    assert antigravity_instructions.read_text(encoding="utf-8") == "# Canonical global instructions\n"
 
 
-def test_adoption_revision_remains_stable_after_central_source_update(tmp_path):
+def test_antigravity_global_files_and_markdown_rules_are_whole_file_projections(tmp_path):
     source = tmp_path / "source"
-    project = tmp_path / "project"
     home = tmp_path / "home"
     source.mkdir()
-    project.mkdir()
     make_source(source)
-    run_apply(source, project, home)
-    adoption_path = project / "repo_config/general-os.lock.json"
-    first = json.loads(adoption_path.read_text(encoding="utf-8"))
 
-    (source / ".agents/skills/demo/SKILL.md").write_text("updated\n", encoding="utf-8")
-    run_apply(source, project, home)
-    second = json.loads(adoption_path.read_text(encoding="utf-8"))
+    code, report = deploy(source_root=source, home=home, adapter="antigravity")
 
-    assert second["adopted_revision"] == first["adopted_revision"]
+    assert code == 0
+    assert report["manifest_digest"] == json.loads(
+        (home / ".agents/managed.json").read_text(encoding="utf-8")
+    )["manifest_digest"]
+    instruction_paths = [
+        "instructions/antigravity/AGENTS.md",
+        "instructions/antigravity/GEMINI.md",
+        "instructions/antigravity/config/AGENTS.md",
+        "instructions/antigravity/config/GEMINI.md",
+    ]
+    instruction_targets = [
+        home / ".gemini/AGENTS.md",
+        home / ".gemini/GEMINI.md",
+        home / ".gemini/config/AGENTS.md",
+        home / ".gemini/config/GEMINI.md",
+    ]
+    canonical_instructions = "# Global instructions\n"
+    for target in instruction_targets:
+        assert target.read_text(encoding="utf-8") == canonical_instructions
+
+    rule_target = home / ".gemini/config/rules/example.md"
+    assert rule_target.read_text(encoding="utf-8") == "shared rule\n"
+    assert "rules/antigravity/example.md" in report["managed_files"]
+
+    code, codex_prune = deploy(source_root=source, home=home, adapter="codex", prune=True)
+    assert code == 0
+    assert not any(
+        item["kind"] == "remove" and item["path"].startswith(("rules/antigravity/", "instructions/antigravity/"))
+        for item in codex_prune["actions"]
+    )
+    assert rule_target.read_text(encoding="utf-8") == "shared rule\n"
+
+    for target in instruction_targets:
+        target.write_text("local provider content\n", encoding="utf-8")
+    rule_target.write_text("local rule content\n", encoding="utf-8")
+    (source / "global/AGENTS.md").write_text("# Replaced global instructions\n", encoding="utf-8")
+    (source / "docs/rules/example.md").write_text("replacement rule\n", encoding="utf-8")
+    replacements = instruction_paths + ["rules/antigravity/example.md"]
+
+    code, preview = deploy(
+        source_root=source,
+        home=home,
+        adapter="antigravity",
+        dry_run=True,
+        replace_local_files=replacements,
+    )
+    assert code == 0
+    assert preview["status"] == "dry-run"
+    assert all(target.read_text(encoding="utf-8") == "local provider content\n" for target in instruction_targets)
+    assert rule_target.read_text(encoding="utf-8") == "local rule content\n"
+
+    code, _ = deploy(
+        source_root=source,
+        home=home,
+        adapter="antigravity",
+        replace_local_files=replacements,
+    )
+    assert code == 0
+    assert all(
+        target.read_text(encoding="utf-8") == "# Replaced global instructions\n"
+        for target in instruction_targets
+    )
+    assert rule_target.read_text(encoding="utf-8") == "replacement rule\n"
 
 
 def test_owned_files_update_and_unowned_conflicts_are_preserved(tmp_path):
@@ -317,7 +411,7 @@ def test_byte_identical_unmarked_file_is_adopted(tmp_path):
     destination.write_bytes(
         deployment._rewrite_skill_references(
             (source / ".agents/skills/demo/SKILL.md").read_bytes(),
-            home / ".agents" / "general-os",
+            home / ".agents",
         )
     )
 
@@ -325,7 +419,7 @@ def test_byte_identical_unmarked_file_is_adopted(tmp_path):
 
     assert code == 0
     assert any(item["kind"] == "adopt" for item in report["actions"])
-    lock = json.loads((home / ".agents/general-os/managed.json").read_text())
+    lock = json.loads((home / ".agents/managed.json").read_text())
     assert "skills/demo/SKILL.md" in lock["managed_files"]
 
 
@@ -338,10 +432,19 @@ def test_prune_only_removes_owned_unchanged_files(tmp_path):
     make_source(source)
     run_apply(source, project, home)
     removed = home / ".agents/skills/demo/scripts/helper.txt"
-    modified = home / ".agents/general-os/docs/templates/example.md"
+    modified = home / ".agents/docs/templates/example.md"
     modified.write_text("local template\n", encoding="utf-8")
     (source / ".agents/skills/demo/scripts/helper.txt").unlink()
     (source / "docs/templates/example.md").unlink()
+
+    code, report = run_apply(source, project, home)
+
+    assert code == 0
+    assert removed.exists()
+    assert modified.exists()
+    assert not any(item["kind"] == "remove" for item in report["actions"])
+    lock = json.loads((home / ".agents/managed.json").read_text(encoding="utf-8"))
+    assert "skills/demo/scripts/helper.txt" in lock["managed_files"]
 
     code, report = run_apply(source, project, home, prune=True)
 
@@ -384,29 +487,13 @@ def test_apply_rejects_source_drift_before_writing(tmp_path):
     source.mkdir()
     project.mkdir()
     make_source(source)
-    plan = deployment.build_plan(project, source_root=source, home=home, adopt=True)
+    plan = deployment.build_plan(source_root=source, home=home)
     (source / ".agents/skills/demo/SKILL.md").write_text("changed\n", encoding="utf-8")
 
     with pytest.raises(DeploymentError, match="stale deployment plan: source changed"):
         deployment.apply_plan(plan)
 
     assert not (home / ".agents/skills/demo/SKILL.md").exists()
-    assert not (project / "AGENTS.md").exists()
-
-
-def test_apply_rejects_project_source_drift_before_writing(tmp_path):
-    source = tmp_path / "source"
-    project = tmp_path / "project"
-    home = tmp_path / "home"
-    source.mkdir()
-    project.mkdir()
-    make_source(source)
-    plan = deployment.build_plan(project, source_root=source, home=home, adopt=True)
-    (source / "AGENTS.md").write_text("changed project guidance\n", encoding="utf-8")
-
-    with pytest.raises(DeploymentError, match="stale deployment plan: source changed"):
-        deployment.apply_plan(plan)
-
     assert not (project / "AGENTS.md").exists()
 
 
@@ -417,7 +504,7 @@ def test_apply_rejects_target_drift_before_writing(tmp_path):
     source.mkdir()
     project.mkdir()
     make_source(source)
-    plan = deployment.build_plan(project, source_root=source, home=home, adopt=True)
+    plan = deployment.build_plan(source_root=source, home=home)
     target = home / ".agents/skills/demo/SKILL.md"
     target.parent.mkdir(parents=True)
     target.write_text("newer local content\n", encoding="utf-8")
@@ -435,7 +522,7 @@ def test_apply_rechecks_each_target_before_writing(tmp_path, monkeypatch):
     source.mkdir()
     project.mkdir()
     make_source(source)
-    user_target = project / "AGENTS.md"
+    user_target = home / ".agents/skills/demo/SKILL.md"
     original_restore = deployment._restore
     injected = False
 
@@ -473,7 +560,7 @@ def test_plan_captures_target_precondition_with_action_decision(tmp_path, monkey
         return action, current
 
     monkeypatch.setattr(deployment, "_action_for_current", mutate_after_decision)
-    plan = deployment.build_plan(project, source_root=source, home=home, adopt=True)
+    plan = deployment.build_plan(source_root=source, home=home)
 
     with pytest.raises(DeploymentError, match="stale deployment plan: target changed"):
         deployment.apply_plan(plan)
@@ -490,7 +577,7 @@ def test_plan_rejects_central_lock_changed_after_loader_read(tmp_path, monkeypat
     make_source(source)
     run_apply(source, project, home)
     (source / "docs/runtime-adapters.md").write_text("new adapter boundary\n", encoding="utf-8")
-    lock_path = home / ".agents/general-os/managed.json"
+    lock_path = home / ".agents/managed.json"
     original_loader = deployment._load_central_lock
 
     def load_then_mutate(path):
@@ -501,47 +588,12 @@ def test_plan_rejects_central_lock_changed_after_loader_read(tmp_path, monkeypat
         return result
 
     monkeypatch.setattr(deployment, "_load_central_lock", load_then_mutate)
-    plan = deployment.build_plan(project, source_root=source, home=home, adopt=True)
+    plan = deployment.build_plan(source_root=source, home=home)
 
     with pytest.raises(DeploymentError, match="stale deployment plan: target changed"):
         deployment.apply_plan(plan)
 
     assert json.loads(lock_path.read_text(encoding="utf-8"))["source_revision"] == "newer-metadata"
-
-
-def test_plan_rejects_project_lock_created_after_loader_read(tmp_path, monkeypatch):
-    source = tmp_path / "source"
-    project = tmp_path / "project"
-    home = tmp_path / "home"
-    source.mkdir()
-    project.mkdir()
-    make_source(source)
-    deploy(source_root=source, home=home)
-    lock_path = project / "repo_config/general-os.lock.json"
-    original_loader = deployment._load_project_lock
-
-    def load_then_create(path):
-        result = original_loader(path)
-        path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_bytes(
-            deployment._json_bytes(
-                {
-                    "schema_version": deployment.SCHEMA_VERSION,
-                    "adopted_from": "general-os",
-                    "adopted_revision": "newer-metadata",
-                    "seeded_paths": ["AGENTS.md"],
-                }
-            )
-        )
-        return result
-
-    monkeypatch.setattr(deployment, "_load_project_lock", load_then_create)
-    plan = deployment.build_plan(project, source_root=source, home=home, adopt=True)
-
-    with pytest.raises(DeploymentError, match="stale deployment plan: target changed"):
-        deployment.apply_plan(plan)
-
-    assert json.loads(lock_path.read_text(encoding="utf-8"))["adopted_revision"] == "newer-metadata"
 
 
 def test_rollback_preserves_user_edit_after_a_write(tmp_path, monkeypatch):
@@ -572,25 +624,6 @@ def test_rollback_preserves_user_edit_after_a_write(tmp_path, monkeypatch):
     assert edited.read_text(encoding="utf-8") == "user edit\n"
 
 
-def test_residue_is_report_only_unless_strict_migration(tmp_path):
-    source = tmp_path / "source"
-    project = tmp_path / "project"
-    home = tmp_path / "home"
-    source.mkdir()
-    project.mkdir()
-    make_source(source)
-    legacy = project / ".agents/rules"
-    legacy.mkdir(parents=True)
-    (project / ".agents/skills/skill-old").mkdir(parents=True)
-    run_apply(source, project, home)
-
-    code, report = run_apply(source, project, home, check=True)
-    assert code == 0
-    assert report["residue"]
-    strict_code, _ = run_apply(source, project, home, check=True, strict_migration=True)
-    assert strict_code == 1
-
-
 def test_invalid_central_lock_fails_closed(tmp_path):
     source = tmp_path / "source"
     project = tmp_path / "project"
@@ -598,7 +631,7 @@ def test_invalid_central_lock_fails_closed(tmp_path):
     source.mkdir()
     project.mkdir()
     make_source(source)
-    lock = home / ".agents/general-os/managed.json"
+    lock = home / ".agents/managed.json"
     lock.parent.mkdir(parents=True)
     lock.write_text('{"schema_version": 999}\n', encoding="utf-8")
 

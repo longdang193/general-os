@@ -21,7 +21,7 @@ This skill produces design artifacts only.
 
 ## Conditional References
 
-- For unresolved material visual direction, interaction design, responsive behavior, or accessibility behavior, follow `docs/rules/frontend-ui.md`. `impeccable` and `ui-ux-pro-max` are optional external capabilities, not required dependencies; use one only when explicitly selected and available. Skip design-skill invocation for text-only design questions.
+- For unresolved material visual direction, interaction design, responsive behavior, or accessibility behavior, follow [`docs/rules/frontend-ui.md`](docs/rules/frontend-ui.md). `impeccable` and `ui-ux-pro-max` are optional external capabilities, not required dependencies; use one only when explicitly selected and available. Skip design-skill invocation for text-only design questions.
 - Use `defining-work` only when a durable General OS coordination boundary is
   actually needed; otherwise return to the owning native workflow.
 - Use `AGENTS.md` when ownership or publication boundaries are in scope.
@@ -33,7 +33,7 @@ This skill produces design artifacts only.
 
 - Brainstorming owns problem exploration, options, trade-offs, recommendations, assumptions, and unresolved questions.
 - When the user explicitly requests a persistent concept artifact, use
-  `docs/templates/concept-brief.md`. A Concept Brief is a lightweight,
+  [`docs/templates/concept-brief.md`](docs/templates/concept-brief.md). A Concept Brief is a lightweight,
   project-owned record of problem, value, concept, uncertainty, and decision;
   do not create it automatically or expand it into requirements or an
   implementation plan.

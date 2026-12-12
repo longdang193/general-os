@@ -36,6 +36,7 @@ def _file_map(root: Path) -> dict[str, Path]:
         ".agents/skills": "skills",
         "docs/rules": "docs/rules",
         "docs/templates": "docs/templates",
+        "providers/codex/rules": "rules/codex",
     }
     for source_name, target_name in source_trees.items():
         source = root / source_name
@@ -45,6 +46,8 @@ def _file_map(root: Path) -> dict[str, Path]:
                     skill_name = path.relative_to(source).parts[0]
                     if _is_repository_only_skill(source / skill_name / "SKILL.md"):
                         continue
+                if source_name == "providers/codex/rules" and path.suffix != ".rules":
+                    continue
                 result[f"{target_name}/{path.relative_to(source).as_posix()}"] = path
 
     singles = {
@@ -74,7 +77,14 @@ def sync_assets(root: Path, *, check: bool = False) -> list[str]:
             target.parent.mkdir(parents=True, exist_ok=True)
             shutil.copyfile(source, target)
 
-    generated_roots = ("skills", "global", "docs/rules", "docs/templates", "docs/runtime-adapters.md")
+    generated_roots = (
+        "skills",
+        "global",
+        "docs/rules",
+        "docs/templates",
+        "docs/runtime-adapters.md",
+        "rules/codex",
+    )
     expected_paths = set(expected)
     for generated_root in generated_roots:
         target_root = assets / generated_root

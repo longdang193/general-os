@@ -26,13 +26,13 @@ Skip when no performance claim or symptom exists.
 7. Rerun the identical workload and environment. Report absolute change, relative change, variance or percentiles, resource tradeoffs, and correctness results.
 8. Keep only proven wins. Add an existing benchmark, budget, deterministic proxy, or monitor guard when stable and valuable.
 
-For prompt-cache claims, apply `docs/rules/prompt-cache.md`. Equal local hashes prove serialization stability, not a provider cache hit; require provider usage evidence or report the cache claim as unverified.
+For prompt-cache claims, apply [`docs/rules/prompt-cache.md`](docs/rules/prompt-cache.md). Equal local hashes prove serialization stability, not a provider cache hit; require provider usage evidence or report the cache claim as unverified.
 
 ## Evidence Map
 
 When performance work depends on an unfamiliar external GitHub repository, use
 the active runtime's configured external-repository orientation capability only
-when needed. Read `docs/runtime-adapters.md` only for runtime-boundary
+when needed. Read [`docs/runtime-adapters.md`](docs/runtime-adapters.md) only for runtime-boundary
 questions.
 Measurements remain authoritative.
 
@@ -67,4 +67,4 @@ A checkout p95 regression uses the alarm's production dimensions and last health
 - `verification-before-completion` owns final acceptance claims only for
   durable General OS commitments; native project verification owns ordinary
   completion.
-- `docs/rules/frontend-ui.md` owns browser tool routing and UI invariants.
+- [`docs/rules/frontend-ui.md`](docs/rules/frontend-ui.md) owns browser tool routing and UI invariants.

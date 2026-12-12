@@ -185,16 +185,19 @@ The provider-neutral global instructions have one canonical source at
 `docs/global/AGENTS.md`. Reusable skills are canonically authored under
 `.agents/skills/`. Package assets are generated projections. Deployment installs
 skills under `~/.agents/skills/`, shared reference docs under `~/.agents/docs/`,
-and the selected provider's global instructions as a managed block. The lock at
-`~/.agents/managed.json` records source provenance and managed file or block
-digests. Project-specific `AGENTS.md` files remain owned by their repositories;
+and the selected provider's complete global instructions file. The lock at
+`~/.agents/managed.json` records source provenance and installed-file digests.
+Project-specific `AGENTS.md` files remain owned by their repositories;
 Project Kit adoption and consumer-repository seeding are deprecated.
 
 Deployment distributes reusable assets and global instructions; it does not
 participate in project coordination or native runtime ownership.
 
-`--dry-run` is read-only. `--check` reports drift without writing and treats
-predecessor residue as a warning unless `--strict-migration` is supplied.
-`--prune` removes only unchanged files or managed blocks still owned by the
-central lock. `--replace-local PATH` explicitly replaces only the named
-modified or unowned managed file or instruction block from packaged source.
+`--dry-run` is read-only. `--check` reports deployment drift without writing.
+Predecessor migration residue is checked by the maintained migration audit,
+not by central deployment.
+`--prune` removes only unchanged files still owned by the central lock. Normal
+deployment retains ownership records for obsolete managed files until explicit
+pruning.
+`--replace-local PATH` explicitly replaces the complete named modified or
+unowned file from packaged source.

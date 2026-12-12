@@ -74,6 +74,7 @@ Central deployment recovery is similarly Git- and lock-bound. Read
 `~/.agents/managed.json` and rerun `general-os deploy --adapter <provider>
 --check`; do not reconstruct a runtime session or infer ownership from
 timestamps. A failed deployment restores the files changed by that attempt
-and writes provenance last. Locally modified or conflicting files and managed
-instruction blocks remain preserved for manual resolution. Project Kit
+and writes provenance last. Locally modified or conflicting files remain
+preserved for manual resolution. Provider global instructions are complete-file
+projections; deployment never appends or merges them. Project Kit
 adoption is deprecated; consumer repositories are not deployment targets.

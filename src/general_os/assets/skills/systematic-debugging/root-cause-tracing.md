@@ -98,12 +98,14 @@ npm test 2>&1 | grep 'DEBUG git init'
 
 If something appears during tests but you don't know which test:
 
-Use the sequential polluter-search script `find-polluter.sh` in this directory.
-It requires the checked path to be absent before tests start and returns an
-inconclusive result when no tests match or a test command fails:
+Resolve the directory containing this guide's `SKILL.md` as `SKILL_DIR`. Use
+the sequential polluter-search script through Bash because it is shipped
+without executable file permissions. It requires the checked path to be absent
+before tests start and returns an inconclusive result when no tests match or a
+test command fails:
 
 ```bash
-./find-polluter.sh /tmp/expected-absent-artifact 'tests/**/test_*.py'
+bash "$SKILL_DIR/find-polluter.sh" /tmp/expected-absent-artifact 'tests/**/test_*.py'
 ```
 
 Runs tests one-by-one, stops at first polluter. See script for usage.

@@ -88,8 +88,15 @@ into `state/coordination.json`.
 
 ## Deployment adapter
 
-Deployment adapters install shared skills and references plus a managed block
-of the canonical global instructions in each provider's native global
-`AGENTS.md`. The Codex and Antigravity adapters preserve content outside their
-managed block. They do not project credentials, create runtime registries, or
-implement execution loops.
+Deployment adapters install shared skills and references, then replace the
+complete provider global instruction files with the canonical global
+instructions. Codex receives `~/.codex/AGENTS.md`. Antigravity receives
+`~/.gemini/AGENTS.md`, `~/.gemini/GEMINI.md`,
+`~/.gemini/config/AGENTS.md`, and `~/.gemini/config/GEMINI.md`. Antigravity's
+Markdown rules from `docs/rules/*.md` are also installed under
+`~/.gemini/config/rules/`. These are whole-file projections; deployment never
+appends or merges provider instructions or rule files. Codex also receives
+repository-owned execution policy files from `providers/codex/rules/*.rules`
+under `~/.codex/rules/`; these differ from the Markdown guidance in
+`docs/rules/`. The adapters do not project credentials, create runtime
+registries, or implement execution loops.

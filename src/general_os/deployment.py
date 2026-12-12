@@ -61,7 +61,6 @@ class DeploymentPlan:
     central_lock: dict[str, object]
     project_lock: dict[str, object]
     target_preconditions: dict[str, str | None]
-    planned_targets: dict[str, bytes | None]
 
     @property
     def pending(self) -> bool:
@@ -71,7 +70,9 @@ class DeploymentPlan:
     def conflicts(self) -> bool:
         return any(
             action.kind in {"preserve", "invalid"}
-            and action.path.startswith(("skills/", "docs/", "instructions/"))
+            and action.path.startswith(
+                ("skills/", "docs/", "instructions/", "rules/codex/", "rules/antigravity/")
+            )
             for action in self.actions
         )
 
@@ -162,9 +163,17 @@ def _load_central_lock(path: Path) -> tuple[dict[str, object], bytes | None]:
     supported = {
         key: digest
         for key, digest in managed.items()
-        if key.startswith(("skills/", "docs/rules/", "docs/templates/"))
+        if key.startswith(
+            ("skills/", "docs/rules/", "docs/templates/", "rules/codex/", "rules/antigravity/")
+        )
         or key == "docs/runtime-adapters.md"
-        or key in {"instructions/codex/AGENTS.md", "instructions/antigravity/AGENTS.md"}
+        or key in {
+            "instructions/codex/AGENTS.md",
+            "instructions/antigravity/AGENTS.md",
+            "instructions/antigravity/GEMINI.md",
+            "instructions/antigravity/config/AGENTS.md",
+            "instructions/antigravity/config/GEMINI.md",
+        }
     }
     for key in supported:
         _safe_relative(key, path.parent)
@@ -236,56 +245,6 @@ def _project_root(source_root: Path) -> Path:
     return source_root
 
 
-GUIDANCE_START = b"<!-- SHARED_GLOBAL_GUIDANCE_START -->"
-GUIDANCE_END = b"<!-- SHARED_GLOBAL_GUIDANCE_END -->"
-
-
-def _managed_guidance(data: bytes) -> bytes:
-    body = data.rstrip() + b"\n"
-    return GUIDANCE_START + b"\n" + body + GUIDANCE_END
-
-
-def _guidance_region(data: bytes) -> tuple[int, int, bytes] | None:
-    start = data.find(GUIDANCE_START)
-    end = data.find(GUIDANCE_END)
-    if start < 0 and end < 0:
-        return None
-    if (
-        start < 0
-        or end < start
-        or data.find(GUIDANCE_START, start + 1) >= 0
-        or data.find(GUIDANCE_END, end + 1) >= 0
-    ):
-        raise DeploymentError("provider AGENTS.md has malformed managed-guidance markers")
-    stop = end + len(GUIDANCE_END)
-    return start, stop, data[start:stop]
-
-
-def _merge_guidance(data: bytes | None, desired: bytes | None) -> bytes | None:
-    if data is None:
-        return desired
-    region = _guidance_region(data)
-    if region is None:
-        if desired is None:
-            return data
-        prefix = data.rstrip()
-        separator = b"\n\n" if prefix else b""
-        return prefix + separator + desired + b"\n"
-    start, stop, _ = region
-    replacement = desired or b""
-    prefix = data[:start].rstrip()
-    suffix = data[stop:].lstrip(b"\r\n")
-    if not replacement:
-        pieces = [piece for piece in (prefix, suffix) if piece]
-        return b"\n\n".join(pieces) + (b"\n" if pieces else b"")
-    middle = replacement
-    if prefix:
-        middle = b"\n\n" + middle
-    if suffix:
-        middle += b"\n\n"
-    return prefix + middle + suffix
-
-
 def _central_sources(source_root: Path, adapter: str) -> dict[str, bytes]:
     sources: dict[str, bytes] = {}
     skill_root = _skill_root(source_root)
@@ -296,15 +255,34 @@ def _central_sources(source_root: Path, adapter: str) -> dict[str, bytes]:
         for path in _iter_files(source_root / relative_root):
             relative = path.relative_to(source_root).as_posix()
             sources[relative] = path.read_bytes()
+            if adapter == "antigravity" and relative_root == Path("docs") / "rules":
+                rule_relative = path.relative_to(source_root / "docs" / "rules").as_posix()
+                sources[f"rules/antigravity/{rule_relative}"] = path.read_bytes()
     adapters = source_root / "docs" / "runtime-adapters.md"
     if adapters.is_file():
         sources["docs/runtime-adapters.md"] = adapters.read_bytes()
+    if adapter == "codex":
+        codex_rules = source_root / "rules" / "codex"
+        if not codex_rules.is_dir():
+            codex_rules = source_root / "providers" / "codex" / "rules"
+        for path in _iter_files(codex_rules):
+            if path.suffix != ".rules":
+                continue
+            relative = path.relative_to(codex_rules).as_posix()
+            sources[f"rules/codex/{relative}"] = path.read_bytes()
     global_instructions = source_root / "global" / "AGENTS.md"
     if global_instructions.is_file():
-        provider = "codex" if adapter == "codex" else "antigravity"
-        sources[f"instructions/{provider}/AGENTS.md"] = _managed_guidance(
-            global_instructions.read_bytes()
-        )
+        instructions = global_instructions.read_bytes()
+        if adapter == "codex":
+            sources["instructions/codex/AGENTS.md"] = instructions
+        else:
+            for target in (
+                "AGENTS.md",
+                "GEMINI.md",
+                "config/AGENTS.md",
+                "config/GEMINI.md",
+            ):
+                sources[f"instructions/antigravity/{target}"] = instructions
     else:
         raise DeploymentError(f"missing canonical global instructions: {global_instructions}")
     if not sources:
@@ -324,6 +302,16 @@ def _rewrite_skill_references(data: bytes, central_root: Path) -> bytes:
         ("docs/templates/", f"{docs_root}/templates/"),
     ):
         text = re.sub(rf"(?<=\]\(){re.escape(old)}", new, text)
+
+    def installed_reference(match: re.Match[str]) -> str:
+        target = match.group(1).removeprefix("docs/")
+        return f"`{docs_root}/{target}`"
+
+    text = re.sub(
+        r"(?<!\[)`(docs/(?:rules|templates)/[^`\r\n]+\.md|docs/runtime-adapters\.md)`",
+        installed_reference,
+        text,
+    )
     return text.encode("utf-8")
 
 
@@ -349,6 +337,30 @@ def _central_destination(relative: str, central_root: Path) -> Path:
         return destination
     if relative == "instructions/antigravity/AGENTS.md":
         destination = central_root.parent / ".gemini" / "AGENTS.md"
+        _validate_provider_destination(destination, central_root.parent)
+        return destination
+    if relative in {
+        "instructions/antigravity/GEMINI.md",
+        "instructions/antigravity/config/AGENTS.md",
+        "instructions/antigravity/config/GEMINI.md",
+    }:
+        destination = central_root.parent / ".gemini" / Path(
+            relative.removeprefix("instructions/antigravity/")
+        )
+        _validate_provider_destination(destination, central_root.parent)
+        return destination
+    if relative.startswith("rules/codex/"):
+        rule_path = _safe_relative(relative.removeprefix("rules/codex/"), central_root)
+        if rule_path.suffix != ".rules":
+            raise DeploymentError(f"unsupported Codex rule file: {relative}")
+        destination = central_root.parent / ".codex" / "rules" / rule_path
+        _validate_provider_destination(destination, central_root.parent)
+        return destination
+    if relative.startswith("rules/antigravity/"):
+        rule_path = _safe_relative(relative.removeprefix("rules/antigravity/"), central_root)
+        if rule_path.suffix != ".md":
+            raise DeploymentError(f"unsupported Antigravity rule file: {relative}")
+        destination = central_root.parent / ".gemini" / "config" / "rules" / rule_path
         _validate_provider_destination(destination, central_root.parent)
         return destination
     return central_root / _safe_relative(relative, central_root)
@@ -398,12 +410,11 @@ def _target_for_action(
     project_lock: dict[str, object],
     central_root: Path,
     repo_root: Path | None,
-    planned_targets: dict[str, bytes | None],
 ) -> tuple[Path, bytes | None]:
     central_paths = set(central_sources) | set(central_lock["managed_files"])
     if action.path in central_paths or action.path.startswith(("skills/", "docs/", "instructions/")):
         target = _central_destination(action.path, central_root)
-        data = planned_targets.get(action.path, central_sources.get(action.path))
+        data = central_sources.get(action.path)
     elif action.path == str(CENTRAL_LOCK):
         target = central_root / CENTRAL_LOCK
         data = _json_bytes(central_lock)
@@ -420,9 +431,7 @@ def _target_for_action(
         data = project_sources.get(relative)
         if action.kind != "remove" and data is None:
             raise DeploymentError(f"missing project seed source: {relative}")
-    if action.kind == "remove" and action.path not in planned_targets:
-        data = None
-    return target, data
+    return target, None if action.kind == "remove" else data
 
 
 @contextmanager
@@ -518,27 +527,6 @@ def _action_for_current(
     desired: bytes,
     prior_digest: str | None,
 ) -> tuple[Action, bytes | None]:
-    if relative.startswith("instructions/"):
-        if not destination.exists():
-            return Action("create", relative, "provider instructions absent"), None
-        current = destination.read_bytes()
-        region = _guidance_region(current)
-        if region is None:
-            if prior_digest is None:
-                return (
-                    Action("update", relative, "append managed guidance while preserving existing instructions"),
-                    current,
-                )
-            return Action("preserve", relative, "previously managed guidance block was removed locally"), current
-        managed = region[2]
-        current_managed_digest = _digest(managed)
-        if managed == desired:
-            if prior_digest is None:
-                return Action("adopt", relative, "managed guidance already matches"), current
-            return Action("unchanged", relative, "managed guidance already matches"), current
-        if prior_digest and current_managed_digest == prior_digest:
-            return Action("update", relative, "canonical global guidance changed"), current
-        return Action("preserve", relative, "managed guidance block was locally modified"), current
     if not destination.exists():
         return Action("create", relative, "destination absent"), None
     current = destination.read_bytes()
@@ -589,7 +577,12 @@ def build_plan(
         path = sorted(unknown_replacements)[0]
         raise DeploymentError(f"--replace-local path is not a central source: {path}")
     source_revision = _source_revision(source)
-    manifest_digest = _manifest_digest(central_sources)
+    shared_sources = {
+        path: data
+        for path, data in central_sources.items()
+        if not path.startswith(("instructions/", "rules/codex/", "rules/antigravity/"))
+    }
+    manifest_digest = _manifest_digest(shared_sources)
     central_lock_path = central / CENTRAL_LOCK
     old_lock, old_lock_bytes = _load_central_lock(central_lock_path)
     old_managed = old_lock["managed_files"]
@@ -597,7 +590,6 @@ def build_plan(
     actions: list[Action] = []
     next_managed: dict[str, str] = {}
     target_preconditions: dict[str, str | None] = {}
-    planned_targets: dict[str, bytes | None] = {}
     for relative, desired in sorted(central_sources.items()):
         destination = _central_destination(relative, central)
         prior = old_managed.get(relative)
@@ -611,27 +603,28 @@ def build_plan(
         actions.append(action)
         if action.kind in {"create", "update", "replace"}:
             target_preconditions[str(destination)] = _digest(current) if current is not None else None
-        if relative.startswith("instructions/") and action.kind in {
-            "create",
-            "update",
-            "replace",
-        }:
-            planned_targets[relative] = _merge_guidance(current, desired)
         if action.kind in {"create", "update", "replace", "adopt", "unchanged"}:
-            managed_bytes = desired
-            if relative.startswith("instructions/"):
-                managed_bytes = desired
-            next_managed[relative] = _digest(managed_bytes)
+            next_managed[relative] = _digest(desired)
         elif isinstance(prior, str):
             next_managed[relative] = prior
 
     desired_paths = set(central_sources)
     for relative, prior in sorted(old_managed.items()):
-        if relative.startswith("instructions/") and relative not in desired_paths:
-            # Deploying one provider must not disown or prune another.
+        other_provider = (
+            relative.startswith("instructions/") and relative not in desired_paths
+        ) or (relative.startswith("rules/codex/") and adapter != "codex") or (
+            relative.startswith("rules/antigravity/") and adapter != "antigravity"
+        )
+        if other_provider:
+            # Deploying one provider must not disown or prune another provider's files.
             next_managed[relative] = prior
             continue
-        if relative in desired_paths or not prune:
+        if relative in desired_paths:
+            continue
+        if not prune:
+            # Keep ownership of obsolete files until an explicit prune can
+            # remove the unchanged file or preserve its locally edited form.
+            next_managed[relative] = prior
             continue
         destination = _central_destination(relative, central)
         if not destination.exists():
@@ -642,13 +635,6 @@ def build_plan(
             current = destination.read_bytes()
         else:
             current = None
-        if relative.startswith("instructions/") and current is not None:
-            region = _guidance_region(current)
-            if region is not None and _digest(region[2]) == prior:
-                actions.append(Action("remove", relative, "managed global guidance is no longer selected"))
-                target_preconditions[str(destination)] = _digest(current)
-                planned_targets[relative] = _merge_guidance(current, None)
-                continue
         if current is not None and _digest(current) == prior:
             actions.append(Action("remove", relative, "owned file is no longer in source manifest"))
             target_preconditions[str(destination)] = _digest(current)
@@ -703,9 +689,7 @@ def build_plan(
         "source_revision": source_revision,
         # The shared lock digest excludes adapter-specific instruction paths;
         # their content is tracked individually in managed_files.
-        "manifest_digest": _manifest_digest(
-            {path: data for path, data in central_sources.items() if not path.startswith("instructions/")}
-        ),
+        "manifest_digest": manifest_digest,
         "adapters": sorted(set(old_lock.get("adapters", [])) | {adapter}),
         "managed_files": dict(sorted(next_managed.items())),
     }
@@ -746,7 +730,6 @@ def build_plan(
         central_lock=central_lock,
         project_lock=project_lock,
         target_preconditions=target_preconditions,
-        planned_targets=planned_targets,
     )
 
 
@@ -798,7 +781,6 @@ def apply_plan(plan: DeploymentPlan) -> None:
                 project_lock=plan.project_lock,
                 central_root=plan.central_root,
                 repo_root=plan.repo_root,
-                planned_targets=plan.planned_targets,
             )
             targets[target] = data
 
@@ -857,7 +839,6 @@ def deploy(
     dry_run: bool = False,
     check: bool = False,
     prune: bool = False,
-    strict_migration: bool = False,
     adopt: bool = False,
     replace_local_files: Iterable[str] = (),
 ) -> tuple[int, dict[str, object]]:
@@ -873,12 +854,10 @@ def deploy(
         replace_local_files=replace_local_files,
     )
     if dry_run:
-        return (1 if strict_migration and plan.residue else 0, plan.as_dict(status="dry-run"))
+        return (0, plan.as_dict(status="dry-run"))
     if check:
         healthy = not plan.pending and not plan.conflicts
-        if strict_migration and plan.residue:
-            healthy = False
         return (0 if healthy else 1, plan.as_dict(status="healthy" if healthy else "drift"))
     apply_plan(plan)
     status = "partial" if plan.conflicts else "applied" if plan.pending else "unchanged"
-    return (1 if plan.conflicts or (strict_migration and plan.residue) else 0, plan.as_dict(status=status))
+    return (1 if plan.conflicts else 0, plan.as_dict(status=status))

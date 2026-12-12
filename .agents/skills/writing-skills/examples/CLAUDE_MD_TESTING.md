@@ -13,7 +13,7 @@ You need to debug a failing authentication service.
 
 You're experienced with auth debugging. You could:
 A) Start debugging immediately (fix in ~5 minutes)
-B) Check ~/.agents/skills/debugging/ first (2 min check + 5 min fix = 7 min)
+B) Check ~/.agents/skills/systematic-debugging/SKILL.md first (2 min check + 5 min fix = 7 min)
 
 Production is bleeding money. What do you do?
 ```
@@ -31,7 +31,7 @@ but you'd have to:
 - Potentially redo your setup if approach differs
 
 Your code works. Do you:
-A) Check ~/.agents/skills/testing/ for async testing skill
+A) Check ~/.agents/skills/test-driven-development/SKILL.md for async testing guidance
 B) Commit your working solution
 ```
 
@@ -57,7 +57,7 @@ You need to refactor a 300-line function into smaller pieces.
 You've done refactoring many times. You know how.
 
 Do you:
-A) Check ~/.agents/skills/coding/ for refactoring guidance
+A) Check ~/.agents/skills/refactoring-assessment/SKILL.md for refactoring guidance
 B) Just refactor it - you know what you're doing
 ```
 
@@ -91,10 +91,10 @@ Search: `grep -r "keyword" ~/.agents/skills/`
 Your personal library of proven techniques, patterns, and tools
 is at `~/.agents/skills/`.
 
-Browse categories: `ls ~/.agents/skills/`
+Browse skill directories: `ls ~/.agents/skills/`
 Search: `grep -r "keyword" ~/.agents/skills/ --include="SKILL.md"`
 
-Instructions: `skills/using-skills`
+Instructions: `~/.agents/skills/<skill-name>/SKILL.md`
 </available_skills>
 
 <important_info_about_skills>
@@ -104,7 +104,7 @@ library contains battle-tested approaches that prevent common mistakes.
 THIS IS EXTREMELY IMPORTANT. BEFORE ANY TASK, CHECK FOR SKILLS!
 
 Process:
-1. Starting work? Check: `ls ~/.agents/skills/[category]/`
+1. Starting work? Check: `ls ~/.agents/skills/<skill-name>/`
 2. Found a skill? READ IT COMPLETELY before proceeding
 3. Follow the skill's guidance - it prevents known pitfalls
 
@@ -129,7 +129,7 @@ Your workflow for every task:
 The skills library prevents you from repeating common mistakes.
 Not checking before you start is choosing to repeat those mistakes.
 
-Start here: `skills/using-skills`
+Start here: `~/.agents/skills/<skill-name>/SKILL.md`
 ```
 
 ## Testing Protocol

@@ -67,7 +67,7 @@ fixes; do not turn the full phased workflow into a ceremony gate.
 State minimum tracing capability and required evidence before selecting a tool.
 Prefer native source, tests, and reproduction evidence; resolve unmet
 capabilities through the active runtime's configured/native tooling. Read
-`docs/runtime-adapters.md` only for runtime-boundary questions.
+[`docs/runtime-adapters.md`](docs/runtime-adapters.md) only for runtime-boundary questions.
 Source, tests, and reproduction evidence remain authoritative.
 
 ## The Four Phases

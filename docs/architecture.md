@@ -185,8 +185,11 @@ runtime chatter and internal fan-in out of the project coordination layer.
 `docs/global/AGENTS.md` is the canonical provider-neutral global instruction
 source; `.agents/skills/` owns reusable skills. The package sync generates
 runtime assets from these sources. `general-os deploy` installs skills under
-`~/.agents/skills/`, shared reference docs under `~/.agents/docs/`, and managed
-instruction blocks into the selected provider's global `AGENTS.md`. Its lock
-at `~/.agents/managed.json` owns only installation provenance and file or
-managed-block digests. Project-specific instructions remain in each project's
+`~/.agents/skills/`, shared reference docs under `~/.agents/docs/`, and the
+complete canonical instruction file as the selected provider's global
+`AGENTS.md`. Its lock at `~/.agents/managed.json` owns only installation
+provenance and installed-file digests. The syncing workflow defaults to
+replacing the complete provider file and asks only when the target or authority
+is unclear; preserve means skip without changing it. Deployment never appends
+or merges guidance. Project-specific instructions remain in each project's
 own `AGENTS.md`; Project Kit adoption is deprecated and unsupported.

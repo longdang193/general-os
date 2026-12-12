@@ -7,7 +7,7 @@ description: Use when backend behavior needs direct boundary, failure-path, stat
 
 ## Role
 
-Prove backend behavior directly before consumer or frontend integration. Use this skill as the backend verification owner; select contract, MCP, browser, or cross-boundary capabilities from the active runtime's configured/native tooling. Read `docs/runtime-adapters.md` only for Codex/Orca execution-boundary questions.
+Prove backend behavior directly before consumer or frontend integration. Use this skill as the backend verification owner; select contract, MCP, browser, or cross-boundary capabilities from the active runtime's configured/native tooling. Read [`docs/runtime-adapters.md`](docs/runtime-adapters.md) only for Codex/Orca execution-boundary questions.
 
 ## Method
 
