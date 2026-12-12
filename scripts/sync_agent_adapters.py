@@ -8,6 +8,14 @@ from pathlib import Path
 
 
 def _file_map(root: Path) -> dict[str, Path]:
+    required_directories = (".agents/skills", "docs/rules", "docs/templates")
+    required_files = ("docs/global/AGENTS.md", "docs/runtime-adapters.md")
+    missing = [name for name in required_directories if not (root / name).is_dir()]
+    missing.extend(name for name in required_files if not (root / name).is_file())
+    if missing:
+        raise FileNotFoundError("missing canonical agent guidance sources: " + ", ".join(missing))
+    if not any((root / ".agents/skills").rglob("SKILL.md")):
+        raise FileNotFoundError("canonical skills directory contains no SKILL.md files")
     result: dict[str, Path] = {}
     source_trees = {
         ".agents/skills": "skills",

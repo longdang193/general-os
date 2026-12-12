@@ -6,6 +6,7 @@ import errno
 import hashlib
 import json
 import os
+import re
 import subprocess
 import tempfile
 import time
@@ -158,8 +159,23 @@ def _load_central_lock(path: Path) -> tuple[dict[str, object], bytes | None]:
         for key, digest in managed.items()
     ):
         raise DeploymentError(f"invalid managed_files in central lock: {path}")
-    for key in managed:
+    supported = {
+        key: digest
+        for key, digest in managed.items()
+        if key.startswith(("skills/", "docs/rules/", "docs/templates/"))
+        or key == "docs/runtime-adapters.md"
+        or key in {"instructions/codex/AGENTS.md", "instructions/antigravity/AGENTS.md"}
+    }
+    for key in supported:
         _safe_relative(key, path.parent)
+    # Legacy and unknown entries are not authority to touch files outside the
+    # current managed namespaces.
+    value["managed_files"] = supported
+    adapters = value.get("adapters", [])
+    if not isinstance(adapters, list) or not all(
+        isinstance(adapter, str) and adapter in SUPPORTED_ADAPTERS for adapter in adapters
+    ):
+        raise DeploymentError(f"invalid adapters in central lock: {path}")
     return value, source
 
 
@@ -307,7 +323,7 @@ def _rewrite_skill_references(data: bytes, central_root: Path) -> bytes:
         ("docs/rules/", f"{docs_root}/rules/"),
         ("docs/templates/", f"{docs_root}/templates/"),
     ):
-        text = text.replace(old, new)
+        text = re.sub(rf"(?<=\]\(){re.escape(old)}", new, text)
     return text.encode("utf-8")
 
 
@@ -328,10 +344,23 @@ def _central_destination(relative: str, central_root: Path) -> Path:
     if relative == "skills" or relative.startswith("skills/"):
         return central_root / _safe_relative(relative, central_root)
     if relative == "instructions/codex/AGENTS.md":
-        return central_root.parent / ".codex" / "AGENTS.md"
+        destination = central_root.parent / ".codex" / "AGENTS.md"
+        _validate_provider_destination(destination, central_root.parent)
+        return destination
     if relative == "instructions/antigravity/AGENTS.md":
-        return central_root.parent / ".gemini" / "AGENTS.md"
+        destination = central_root.parent / ".gemini" / "AGENTS.md"
+        _validate_provider_destination(destination, central_root.parent)
+        return destination
     return central_root / _safe_relative(relative, central_root)
+
+
+def _validate_provider_destination(destination: Path, home_root: Path) -> None:
+    resolved_home = home_root.resolve()
+    resolved_destination = destination.resolve()
+    try:
+        resolved_destination.relative_to(resolved_home)
+    except ValueError as exc:
+        raise DeploymentError(f"provider instruction target escapes user home: {destination}") from exc
 
 
 def _manifest_digest(sources: dict[str, bytes]) -> str:
@@ -547,8 +576,9 @@ def build_plan(
         raise DeploymentError("Project Kit adoption is deprecated and no longer supported")
     repo = None
     source = Path(source_root).resolve() if source_root else PACKAGE_ASSETS.resolve()
-    central = (Path(home).expanduser() if home is not None else Path.home()) / ".agents"
-    central = central.resolve()
+    user_home = Path(home).expanduser() if home is not None else Path.home()
+    user_home = user_home.resolve()
+    central = user_home / ".agents"
     skill_root = central / "skills"
     central_sources = _staged_sources(source, central, adapter)
     replace_local_paths = set(replace_local_files)
@@ -597,6 +627,10 @@ def build_plan(
 
     desired_paths = set(central_sources)
     for relative, prior in sorted(old_managed.items()):
+        if relative.startswith("instructions/") and relative not in desired_paths:
+            # Deploying one provider must not disown or prune another.
+            next_managed[relative] = prior
+            continue
         if relative in desired_paths or not prune:
             continue
         destination = _central_destination(relative, central)
@@ -668,7 +702,7 @@ def build_plan(
         "source": "general-os",
         "source_revision": source_revision,
         "manifest_digest": manifest_digest,
-        "adapters": [adapter],
+        "adapters": sorted(set(old_lock.get("adapters", [])) | {adapter}),
         "managed_files": dict(sorted(next_managed.items())),
     }
     central_lock_bytes = _json_bytes(central_lock)
@@ -842,5 +876,5 @@ def deploy(
             healthy = False
         return (0 if healthy else 1, plan.as_dict(status="healthy" if healthy else "drift"))
     apply_plan(plan)
-    status = "applied" if plan.pending else "unchanged"
-    return (1 if strict_migration and plan.residue else 0, plan.as_dict(status=status))
+    status = "partial" if plan.conflicts else "applied" if plan.pending else "unchanged"
+    return (1 if plan.conflicts or (strict_migration and plan.residue) else 0, plan.as_dict(status=status))

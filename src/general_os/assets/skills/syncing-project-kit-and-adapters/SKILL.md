@@ -110,6 +110,6 @@ repository.
 - [ ] No unrelated or consumer-owned files overwritten.
 - [ ] Required package copies and generated views match their canonical inputs.
 - [ ] One deployment operation updates skill discovery, shared references, and provider global instructions; package assets are generated from the canonical sources.
-- [ ] Generated and installed projections match their canonical sources; deprecated Project Kit and shared-docs paths are excluded from ownership and installation.
+- [ ] Generated and installed projections match their canonical sources; deprecated Project Kit assets and `~/.agents/general-os/` are excluded from ownership and installation.
 - [ ] Focused tests and sync checks pass; diff contains no whitespace errors.
 - [ ] Report identifies remaining drift, skipped targets, and blockers.

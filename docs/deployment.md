@@ -45,10 +45,14 @@ general-os deploy --adapter codex --replace-local skills/demo/SKILL.md
 ```
 
 `--dry-run` previews without writing. `--check` reports drift without writing.
+A normal deployment preserves locally modified or unowned content and returns
+`partial` with a nonzero exit code when a managed surface conflicts. Resolve the
+reported conflict or explicitly use `--replace-local PATH` after preview.
 `--prune` removes only unchanged files or managed blocks still owned by the
-lock. `--replace-local PATH` replaces only a named managed file or guidance
-block after preview. Deployment never deletes the deprecated
-`~/.agents/general-os/` tree or other unowned files.
+lock. Provider ownership is cumulative: deploying or pruning one adapter does
+not disown or remove another adapter's managed instruction block. Deployment
+never deletes the deprecated `~/.agents/general-os/` tree or other unowned
+files.
 
 Project Kit adoption is deprecated and unsupported. Repository-specific
 instructions remain in each repository's own `AGENTS.md`; deployment does not
