@@ -181,23 +181,20 @@ timeout.
 
 ## Deployment
 
-The central installation under `~/.agents/` is governed by
-`~/.agents/general-os/managed.json`, which stores only central managed-file
-digests and source provenance. Runtime skill files live at
-`~/.agents/skills/`; shared docs live at `~/.agents/general-os/docs/`.
-Project adoption is represented by
-`repo_config/general-os.lock.json`; it stores schema, source, source revision,
-and seeded paths only. Deployment is central-only unless `--repo` explicitly
-opts into one-shot adoption. Adoption never seeds `state/coordination.json`,
-and an existing adoption record makes project semantics entirely inert.
-Existing project semantics remain outside deployment ownership.
+The provider-neutral global instructions have one canonical source at
+`docs/global/AGENTS.md`. Reusable skills are canonically authored under
+`.agents/skills/`. Package assets are generated projections. Deployment installs
+skills under `~/.agents/skills/`, shared reference docs under `~/.agents/docs/`,
+and the selected provider's global instructions as a managed block. The lock at
+`~/.agents/managed.json` records source provenance and managed file or block
+digests. Project-specific `AGENTS.md` files remain owned by their repositories;
+Project Kit adoption and consumer-repository seeding are deprecated.
 
-Deployment distributes reusable assets and performs explicit one-shot adoption;
-it does not participate in project coordination or native runtime ownership.
+Deployment distributes reusable assets and global instructions; it does not
+participate in project coordination or native runtime ownership.
 
 `--dry-run` is read-only. `--check` reports drift without writing and treats
 predecessor residue as a warning unless `--strict-migration` is supplied.
-`--prune` removes only unchanged files still owned by the central lock.
-`--replace-local PATH` explicitly replaces only the named modified or unowned
-central file from packaged source; project adoption and unrelated files remain
-outside its scope.
+`--prune` removes only unchanged files or managed blocks still owned by the
+central lock. `--replace-local PATH` explicitly replaces only the named
+modified or unowned managed file or instruction block from packaged source.

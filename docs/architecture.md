@@ -182,16 +182,11 @@ runtime chatter and internal fan-in out of the project coordination layer.
 
 ## Central deployment ownership
 
-`general-os deploy` installs complete runtime-clean skill directories under
-`~/.agents/skills/` and shared docs under `~/.agents/general-os/docs/`. Its
-`managed.json` lock under `~/.agents/general-os/` owns only central
-installation provenance and managed-file digests. Canonical repository skills
-remain the source of truth; staged copies rewrite shared-doc references to the
-installed central docs tree. Unrelated existing skill directories are
-preserved.
-
-Project adoption is seed-only. `repo_config/general-os.lock.json` records the
-source revision and paths that were seeded, but it does not own project-file
-drift, existing `AGENTS.md`, profiles, runtime policy, or coordination state.
-Codex activation is shared skill discovery, not a generated `~/.codex` tree or
-runtime registry. Existing project guidance is preserved.
+`docs/global/AGENTS.md` is the canonical provider-neutral global instruction
+source; `.agents/skills/` owns reusable skills. The package sync generates
+runtime assets from these sources. `general-os deploy` installs skills under
+`~/.agents/skills/`, shared reference docs under `~/.agents/docs/`, and managed
+instruction blocks into the selected provider's global `AGENTS.md`. Its lock
+at `~/.agents/managed.json` owns only installation provenance and file or
+managed-block digests. Project-specific instructions remain in each project's
+own `AGENTS.md`; Project Kit adoption is deprecated and unsupported.

@@ -90,9 +90,10 @@ the unprefixed target name; excluded control-plane material is retired.
 
 ## Deployment cutover
 
-The maintained tree is the canonical source for central deployment. The
-deployment command copies complete runtime-clean skill directories and shared
-docs into `~/.agents/general-os/`, while `repo_config/general-os.lock.json`
-records only seed provenance for an adopting project. Existing project
-semantics and predecessor residue are preserved; normal checks report residue,
-and `--strict-migration` is the explicit failure mode.
+This migration procedure predates the current guidance distribution model.
+Project Kit seeding is deprecated. Use `docs/global/AGENTS.md` as the sole
+provider-neutral global instruction source and `.agents/skills/` as the sole
+skill source. `scripts/sync_agent_adapters.py` generates the package assets;
+`general-os deploy` installs skills, shared references, and a managed global
+instruction block for the selected provider. Existing consumer repositories
+are not deployment targets.

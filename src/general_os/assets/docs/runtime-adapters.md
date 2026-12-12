@@ -88,7 +88,8 @@ into `state/coordination.json`.
 
 ## Deployment adapter
 
-The `codex` deployment adapter is intentionally near-no-op: it activates the
-central shared skill discovery path and does not generate a `~/.codex` tree,
-credential projection, runtime registry, or execution loop. Other adapter
-projections require a separate approved contract.
+Deployment adapters install shared skills and references plus a managed block
+of the canonical global instructions in each provider's native global
+`AGENTS.md`. The Codex and Antigravity adapters preserve content outside their
+managed block. They do not project credentials, create runtime registries, or
+implement execution loops.

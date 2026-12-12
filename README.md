@@ -78,12 +78,16 @@ historical migration audit explicitly with
 `pytest -q tests/migration_audit.py` when migration or cutover evidence is
 needed.
 
-## Central deployment
+## Agent guidance installation
 
-Install the reusable runtime surface with `general-os deploy --adapter codex`.
-This is central-only by default. Use `--repo .` when explicitly opting into
-one-shot project adoption; it seeds only absent neutral project guidance,
-profiles, and policy, never `state/coordination.json`. Use `--dry-run` to plan
-without writes, `--check` to inspect central drift, and `--prune` only when
-unchanged centrally owned files should be removed. See `docs/deployment.md`
-for the ownership, rollback, and migration contract.
+`docs/global/AGENTS.md` is the canonical global instruction source, and
+`.agents/skills/` is the canonical skill source. Sync and install them together:
+
+```text
+uv run python scripts/sync_agent_adapters.py
+general-os deploy --adapter codex
+```
+
+Use `--adapter antigravity` for Antigravity. `--dry-run` previews changes;
+`--check` reports drift. See `docs/deployment.md` for source ownership,
+preservation, and recovery details.
