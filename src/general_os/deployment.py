@@ -701,7 +701,11 @@ def build_plan(
         "schema_version": SCHEMA_VERSION,
         "source": "general-os",
         "source_revision": source_revision,
-        "manifest_digest": manifest_digest,
+        # The shared lock digest excludes adapter-specific instruction paths;
+        # their content is tracked individually in managed_files.
+        "manifest_digest": _manifest_digest(
+            {path: data for path, data in central_sources.items() if not path.startswith("instructions/")}
+        ),
         "adapters": sorted(set(old_lock.get("adapters", [])) | {adapter}),
         "managed_files": dict(sorted(next_managed.items())),
     }

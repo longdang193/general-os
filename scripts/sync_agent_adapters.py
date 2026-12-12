@@ -7,6 +7,21 @@ import shutil
 from pathlib import Path
 
 
+def _is_repository_only_skill(skill_file: Path) -> bool:
+    if not skill_file.is_file():
+        return False
+    lines = skill_file.read_text(encoding="utf-8").splitlines()
+    if not lines or lines[0].strip() != "---":
+        return False
+    for line in lines[1:]:
+        if line.strip() == "---":
+            break
+        key, separator, value = line.partition(":")
+        if separator and key.strip() == "scope":
+            return value.strip().strip("\"'").lower() == "repository"
+    return False
+
+
 def _file_map(root: Path) -> dict[str, Path]:
     required_directories = (".agents/skills", "docs/rules", "docs/templates")
     required_files = ("docs/global/AGENTS.md", "docs/runtime-adapters.md")
@@ -26,6 +41,10 @@ def _file_map(root: Path) -> dict[str, Path]:
         source = root / source_name
         for path in sorted(source.rglob("*")):
             if path.is_file():
+                if source_name == ".agents/skills":
+                    skill_name = path.relative_to(source).parts[0]
+                    if _is_repository_only_skill(source / skill_name / "SKILL.md"):
+                        continue
                 result[f"{target_name}/{path.relative_to(source).as_posix()}"] = path
 
     singles = {
