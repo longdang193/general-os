@@ -36,7 +36,8 @@ flowchart TD
     GO["general-os repository<br/>canonical source of truth"]
 
     subgraph Canonical["Single-owner canonical sources in Git"]
-        SK["Reusable skills"]
+        SK["Reusable distributable skills"]
+        LOCALSK["Repository-only skills<br/>scope: repository"]
         GAG["Provider-neutral global AGENTS guidance<br/>cross-project operating rules"]
         DOCS["Shared reference docs<br/>docs/rules, docs/templates, runtime adapters"]
         PAD["Provider adapter templates and mappings"]
@@ -45,30 +46,35 @@ flowchart TD
     end
 
     GO --> SK
+    GO --> LOCALSK
     GO --> GAG
     GO --> DOCS
     GO --> PAD
     GO --> CRULES
     GO --> PAG
 
-    SK --> SYNC["Sync/package and install"]
+    SK --> SYNC["Sync/package<br/>scripts/sync_agent_adapters.py"]
     GAG --> SYNC
     DOCS --> SYNC
     PAD --> SYNC
     CRULES --> SYNC
 
-    SYNC --> SKINST["Install skills<br/>~/.agents/skills/"]
-    SYNC --> DOCINST["Install shared references<br/>~/.agents/docs/"]
-    SYNC --> RENDER["Generate provider-specific global instructions"]
-    RENDER --> CODEX["Install Codex instructions<br/>~/.codex/AGENTS.md"]
-    RENDER --> ANT["Install Antigravity instructions<br/>~/.gemini/AGENTS.md, GEMINI.md<br/>config/AGENTS.md, config/GEMINI.md"]
-    SYNC --> CPR["Install Codex execution policies<br/>~/.codex/rules/*.rules"]
-    DOCS --> ARULES["Install Antigravity Markdown rules<br/>~/.gemini/config/rules/*.md"]
+    SYNC --> PKG["Generated package assets<br/>src/general_os/assets/"]
+    LOCALSK -. "excluded from package and user install" .-> PKG
+    PKG --> DEPLOY["Install with general-os deploy<br/>--adapter codex or antigravity"]
+
+    DEPLOY --> SKINST["Install skills<br/>~/.agents/skills/"]
+    DEPLOY --> DOCINST["Install shared references<br/>~/.agents/docs/"]
+    DEPLOY --> CODEX["Project canonical global instructions<br/>as a whole file at ~/.codex/AGENTS.md"]
+    DEPLOY --> ANT["Project the same global instructions<br/>as whole files at ~/.gemini/AGENTS.md,<br/>GEMINI.md, config/AGENTS.md,<br/>and config/GEMINI.md"]
+    DEPLOY --> CPR["Install Codex execution policies<br/>~/.codex/rules/*.rules"]
+    DEPLOY --> ARULES["Install Antigravity Markdown rules<br/>~/.gemini/config/rules/*.md"]
 
     SKINST --> SESSION["Agent session in any repository"]
     DOCINST --> SESSION
     CODEX --> SESSION
     ANT --> SESSION
+    LOCALSK -. "available in general-os only" .-> SESSION
 
     SESSION --> LOCAL["Read repository AGENTS.md<br/>for repository-specific guidance"]
     LOCAL --> WORK["Work follows global shared guidance<br/>plus repository-specific guidance"]
