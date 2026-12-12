@@ -146,7 +146,9 @@ not recovery evidence.
 
 Cleanup requires explicit authorization for the named assignment-owned direct
 candidates or an approved task that names those candidates. Recursive delete
-or move still follows the command-safety rules in `AGENTS.md`.
+or move still follows the command-safety rules in the active global agent
+instructions, together with any stricter repository-specific rules in
+`AGENTS.md`.
 
 Delegated candidates are not deleted by this skill. Route the exact identity to
 the named owner and record the owner's verified result before dependent cleanup.

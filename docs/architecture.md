@@ -188,8 +188,10 @@ runtime assets from these sources. `general-os deploy` installs skills under
 `~/.agents/skills/`, shared reference docs under `~/.agents/docs/`, and the
 complete canonical instruction file as the selected provider's global
 `AGENTS.md`. Its lock at `~/.agents/managed.json` owns only installation
-provenance and installed-file digests. The syncing workflow defaults to
-replacing the complete provider file and asks only when the target or authority
-is unclear; preserve means skip without changing it. Deployment never appends
-or merges guidance. Project-specific instructions remain in each project's
-own `AGENTS.md`; Project Kit adoption is deprecated and unsupported.
+provenance and installed-file digests. The syncing workflow updates unchanged
+managed files. For an unowned or locally modified target, it asks for an
+applicable resolution when none was previously authorized: replace the
+complete target, preserve that target while continuing other eligible work,
+or abort the sync. Deployment never appends or merges guidance.
+Project-specific instructions remain in each project's own `AGENTS.md`; Project
+Kit adoption is deprecated and unsupported.

@@ -21,7 +21,6 @@ SUPPORTED_ADAPTERS = frozenset({"codex", "antigravity"})
 DEPLOYMENT_LOCK_TIMEOUT_SECONDS = 10.0
 DEPLOYMENT_LOCK_RETRY_SECONDS = 0.05
 PACKAGE_ASSETS = Path(__file__).resolve().parent / "assets"
-SKILL_SOURCE = Path(".agents") / "skills"
 CENTRAL_DOCS = Path("docs")
 CENTRAL_LOCK = Path("managed.json")
 PROJECT_LOCK = Path("repo_config") / "general-os.lock.json"
@@ -55,6 +54,7 @@ class DeploymentPlan:
     actions: tuple[Action, ...]
     warnings: tuple[str, ...]
     residue: tuple[str, ...]
+    obsolete_managed: tuple[str, ...]
     source_revision: str
     manifest_digest: str
     source_snapshot_digest: str
@@ -90,6 +90,7 @@ class DeploymentPlan:
             "actions": [action.as_dict() for action in self.actions],
             "warnings": list(self.warnings),
             "residue": list(self.residue),
+            "obsolete_managed": list(self.obsolete_managed),
             "managed_files": self.central_lock["managed_files"],
             "seeded_paths": self.project_lock.get("seeded_paths", []),
         }
@@ -233,15 +234,12 @@ def _iter_files(root: Path) -> Iterable[Path]:
 
 def _skill_root(source_root: Path) -> Path:
     packaged = source_root / "skills"
-    if packaged.is_dir():
-        return packaged
-    return source_root / SKILL_SOURCE
+    if not packaged.is_dir():
+        raise DeploymentError(f"missing generated package skill source: {packaged}")
+    return packaged
 
 
 def _project_root(source_root: Path) -> Path:
-    packaged = source_root / "project-kit"
-    if packaged.is_dir():
-        return packaged
     return source_root
 
 
@@ -263,8 +261,6 @@ def _central_sources(source_root: Path, adapter: str) -> dict[str, bytes]:
         sources["docs/runtime-adapters.md"] = adapters.read_bytes()
     if adapter == "codex":
         codex_rules = source_root / "rules" / "codex"
-        if not codex_rules.is_dir():
-            codex_rules = source_root / "providers" / "codex" / "rules"
         for path in _iter_files(codex_rules):
             if path.suffix != ".rules":
                 continue
@@ -412,7 +408,9 @@ def _target_for_action(
     repo_root: Path | None,
 ) -> tuple[Path, bytes | None]:
     central_paths = set(central_sources) | set(central_lock["managed_files"])
-    if action.path in central_paths or action.path.startswith(("skills/", "docs/", "instructions/")):
+    if action.path in central_paths or action.path.startswith(
+        ("skills/", "docs/", "instructions/", "rules/codex/", "rules/antigravity/")
+    ):
         target = _central_destination(action.path, central_root)
         data = central_sources.get(action.path)
     elif action.path == str(CENTRAL_LOCK):
@@ -589,6 +587,7 @@ def build_plan(
     assert isinstance(old_managed, dict)
     actions: list[Action] = []
     next_managed: dict[str, str] = {}
+    obsolete_managed: list[str] = []
     target_preconditions: dict[str, str | None] = {}
     for relative, desired in sorted(central_sources.items()):
         destination = _central_destination(relative, central)
@@ -625,6 +624,7 @@ def build_plan(
             # Keep ownership of obsolete files until an explicit prune can
             # remove the unchanged file or preserve its locally edited form.
             next_managed[relative] = prior
+            obsolete_managed.append(relative)
             continue
         destination = _central_destination(relative, central)
         if not destination.exists():
@@ -641,6 +641,7 @@ def build_plan(
             continue
         actions.append(Action("preserve", relative, "prune skipped modified or missing file"))
         next_managed[relative] = prior
+        obsolete_managed.append(relative)
 
     project_lock: dict[str, object] = {"seeded_paths": []}
     project_sources: dict[Path, bytes] = {}
@@ -709,6 +710,7 @@ def build_plan(
     residue = _residue(repo) if repo is not None else ()
     warnings = tuple(
         [f"predecessor residue: {item}" for item in residue]
+        + [f"obsolete managed file retained; use --prune: {item}" for item in obsolete_managed]
         + [
             f"preserved existing project file: {action.path}"
             for action in actions
@@ -724,6 +726,7 @@ def build_plan(
         actions=tuple(actions),
         warnings=warnings,
         residue=residue,
+        obsolete_managed=tuple(sorted(obsolete_managed)),
         source_revision=source_revision,
         manifest_digest=manifest_digest,
         source_snapshot_digest=_source_snapshot_digest(central_sources, project_sources),
@@ -856,8 +859,16 @@ def deploy(
     if dry_run:
         return (0, plan.as_dict(status="dry-run"))
     if check:
-        healthy = not plan.pending and not plan.conflicts
+        healthy = not plan.pending and not plan.conflicts and not plan.obsolete_managed
         return (0 if healthy else 1, plan.as_dict(status="healthy" if healthy else "drift"))
     apply_plan(plan)
-    status = "partial" if plan.conflicts else "applied" if plan.pending else "unchanged"
-    return (1 if plan.conflicts else 0, plan.as_dict(status=status))
+    status = (
+        "partial"
+        if plan.conflicts
+        else "stale"
+        if plan.obsolete_managed
+        else "applied"
+        if plan.pending
+        else "unchanged"
+    )
+    return (1 if plan.conflicts or plan.obsolete_managed else 0, plan.as_dict(status=status))

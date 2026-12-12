@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import shutil
+import subprocess
 from pathlib import Path
 
 
@@ -22,6 +23,18 @@ def _is_repository_only_skill(skill_file: Path) -> bool:
     return False
 
 
+def _tracked_source_paths(root: Path) -> set[str] | None:
+    if not (root / ".git").exists():
+        # Source archives contain only files selected by their archive manifest.
+        return None
+    result = subprocess.run(
+        ["git", "-C", str(root), "ls-files", "-z"],
+        check=True,
+        capture_output=True,
+    )
+    return {path.decode("utf-8") for path in result.stdout.split(b"\0") if path}
+
+
 def _file_map(root: Path) -> dict[str, Path]:
     required_directories = (".agents/skills", "docs/rules", "docs/templates")
     required_files = ("docs/global/AGENTS.md", "docs/runtime-adapters.md")
@@ -31,6 +44,7 @@ def _file_map(root: Path) -> dict[str, Path]:
         raise FileNotFoundError("missing canonical agent guidance sources: " + ", ".join(missing))
     if not any((root / ".agents/skills").rglob("SKILL.md")):
         raise FileNotFoundError("canonical skills directory contains no SKILL.md files")
+    tracked_paths = _tracked_source_paths(root)
     result: dict[str, Path] = {}
     source_trees = {
         ".agents/skills": "skills",
@@ -48,6 +62,11 @@ def _file_map(root: Path) -> dict[str, Path]:
                         continue
                 if source_name == "providers/codex/rules" and path.suffix != ".rules":
                     continue
+                source_relative = path.relative_to(root).as_posix()
+                if tracked_paths is not None and source_relative not in tracked_paths:
+                    raise ValueError(
+                        f"canonical package source is not tracked by Git: {source_relative}"
+                    )
                 result[f"{target_name}/{path.relative_to(source).as_posix()}"] = path
 
     singles = {
@@ -56,6 +75,11 @@ def _file_map(root: Path) -> dict[str, Path]:
     }
     for relative, path in singles.items():
         if path.is_file():
+            source_relative = path.relative_to(root).as_posix()
+            if tracked_paths is not None and source_relative not in tracked_paths:
+                raise ValueError(
+                    f"canonical package source is not tracked by Git: {source_relative}"
+                )
             result[relative] = path
     return result
 
@@ -84,6 +108,7 @@ def sync_assets(root: Path, *, check: bool = False) -> list[str]:
         "docs/templates",
         "docs/runtime-adapters.md",
         "rules/codex",
+        "project-kit",
     )
     expected_paths = set(expected)
     for generated_root in generated_roots:

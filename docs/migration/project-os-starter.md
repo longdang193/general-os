@@ -64,10 +64,10 @@ the unprefixed target name; excluded control-plane material is retired.
 
 | Predecessor rule | Disposition |
 | --- | --- |
-| `agent-memory-rule.md` | fold durable-memory boundary into `AGENTS.md` |
+| `agent-memory-rule.md` | fold durable-memory boundary into the then-current global `AGENTS.md`; its current canonical owner is `docs/global/AGENTS.md` |
 | `audit-evidence-mandate-rule.md` | fold evidence ownership into `.agents/skills/verification-before-completion/` |
 | `backend-verification-rule.md` | fold semantic contract into `.agents/skills/backend-verification/` |
-| `command-execution-rule.md` | fold native command safety into `AGENTS.md` |
+| `command-execution-rule.md` | fold native command safety into the then-current global `AGENTS.md`; its current canonical owner is `docs/global/AGENTS.md` |
 | `doc-contracts-rule.md` | fold documentation contract checks into `.agents/skills/writing-skills/` and `tests/test_documentation_contracts.py` |
 | `frontend-backend-integration-rule.md` | fold contract boundary into `.agents/skills/full-stack-integration/` |
 | `frontend-ui-rule.md` | migrate shared rule to `docs/rules/frontend-ui.md` |
@@ -94,6 +94,10 @@ This migration procedure predates the current guidance distribution model.
 Project Kit seeding is deprecated. Use `docs/global/AGENTS.md` as the sole
 provider-neutral global instruction source and `.agents/skills/` as the sole
 skill source. `scripts/sync_agent_adapters.py` generates the package assets;
-`general-os deploy` installs skills, shared references, and a managed global
-instruction block for the selected provider. Existing consumer repositories
+`general-os deploy` installs skills, shared references, and complete
+provider-specific global instruction files. These are whole-file projections,
+not managed blocks appended to existing instructions. Historical references
+above to `AGENTS.md` describe the migration-time destination; shared global
+policy now belongs in `docs/global/AGENTS.md`, while the repository-root
+`AGENTS.md` contains project-specific guidance. Existing consumer repositories
 are not deployment targets.

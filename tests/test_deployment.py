@@ -11,12 +11,12 @@ from general_os.deployment import DeploymentError, deploy
 
 def make_source(root: Path) -> None:
     files = {
-        ".agents/skills/demo/SKILL.md": "---\nname: demo\ndescription: Use when testing.\n---\nSee [`docs/rules/example.md`](docs/rules/example.md), [`docs/templates/example.md`](docs/templates/example.md), and [`docs/runtime-adapters.md`](docs/runtime-adapters.md).\n",
-        ".agents/skills/demo/scripts/helper.txt": "complete skill directory\n",
+        "skills/demo/SKILL.md": "---\nname: demo\ndescription: Use when testing.\n---\nSee [`docs/rules/example.md`](docs/rules/example.md), [`docs/templates/example.md`](docs/templates/example.md), and [`docs/runtime-adapters.md`](docs/runtime-adapters.md).\n",
+        "skills/demo/scripts/helper.txt": "complete skill directory\n",
         "docs/rules/example.md": "shared rule\n",
         "docs/templates/example.md": "shared template\n",
         "docs/runtime-adapters.md": "adapter boundary\n",
-        "providers/codex/rules/default.rules": 'prefix_rule(pattern=["git", "status"], decision="allow")\n',
+        "rules/codex/default.rules": 'prefix_rule(pattern=["git", "status"], decision="allow")\n',
         "global/AGENTS.md": "# Global instructions\n",
         "AGENTS.md": "project guidance\n",
         "agents/high.toml": 'name = "high"\n',
@@ -152,7 +152,7 @@ def test_shared_skill_updates_and_conflicts_are_checked_at_runtime_discovery_pat
     make_source(source)
     deploy(source_root=source, home=home)
 
-    skill = source / ".agents/skills/demo/SKILL.md"
+    skill = source / "skills/demo/SKILL.md"
     skill.write_text("updated\n", encoding="utf-8")
     code, report = deploy(source_root=source, home=home)
     assert code == 0
@@ -182,7 +182,7 @@ def test_replace_local_reconciles_only_explicit_central_file(tmp_path):
     unrelated = home / ".agents/skills/unrelated/SKILL.md"
     unrelated.parent.mkdir(parents=True)
     unrelated.write_text("user-owned skill\n", encoding="utf-8")
-    (source / ".agents/skills/demo/SKILL.md").write_text("canonical package\n", encoding="utf-8")
+    (source / "skills/demo/SKILL.md").write_text("canonical package\n", encoding="utf-8")
 
     code, preview = deploy(
         source_root=source,
@@ -227,10 +227,7 @@ def test_packaged_assets_support_central_deployment(tmp_path):
     assert code == 0
     assert deployment.PACKAGE_ASSETS.is_dir()
     assert (deployment.PACKAGE_ASSETS / "skills").is_dir()
-    assert (deployment.PACKAGE_ASSETS / "project-kit/AGENTS.md").is_file()
-    assert "Build the general-os coordination layer" not in (
-        deployment.PACKAGE_ASSETS / "project-kit/AGENTS.md"
-    ).read_text(encoding="utf-8")
+    assert not (deployment.PACKAGE_ASSETS / "project-kit").exists()
     assert report["source_revision"].startswith("package-")
 
 
@@ -259,7 +256,7 @@ def test_codex_rule_replacement_and_provider_instructions_are_whole_file(tmp_pat
     antigravity_instructions.write_text("Antigravity local content\n", encoding="utf-8")
     codex_rules.write_text("Codex local rule\n", encoding="utf-8")
     (source / "global/AGENTS.md").write_text("# Canonical global instructions\n", encoding="utf-8")
-    (source / "providers/codex/rules/default.rules").write_text(
+    (source / "rules/codex/default.rules").write_text(
         'prefix_rule(pattern=["git", "diff"], decision="allow")\n', encoding="utf-8"
     )
 
@@ -333,6 +330,19 @@ def test_antigravity_global_files_and_markdown_rules_are_whole_file_projections(
     assert rule_target.read_text(encoding="utf-8") == "shared rule\n"
     assert "rules/antigravity/example.md" in report["managed_files"]
 
+    (source / "docs/rules/example.md").unlink()
+    code, rule_prune = deploy(source_root=source, home=home, adapter="antigravity", prune=True)
+    assert code == 0
+    assert not rule_target.exists()
+    assert any(
+        item["kind"] == "remove" and item["path"] == "rules/antigravity/example.md"
+        for item in rule_prune["actions"]
+    )
+    (source / "docs/rules/example.md").write_text("shared rule\n", encoding="utf-8")
+    code, report = deploy(source_root=source, home=home, adapter="antigravity")
+    assert code == 0
+    assert rule_target.read_text(encoding="utf-8") == "shared rule\n"
+
     code, codex_prune = deploy(source_root=source, home=home, adapter="codex", prune=True)
     assert code == 0
     assert not any(
@@ -383,7 +393,7 @@ def test_owned_files_update_and_unowned_conflicts_are_preserved(tmp_path):
     make_source(source)
     run_apply(source, project, home)
 
-    skill = source / ".agents/skills/demo/SKILL.md"
+    skill = source / "skills/demo/SKILL.md"
     skill.write_text(skill.read_text(encoding="utf-8") + "updated\n", encoding="utf-8")
     code, report = run_apply(source, project, home)
     assert code == 0
@@ -394,7 +404,7 @@ def test_owned_files_update_and_unowned_conflicts_are_preserved(tmp_path):
     conflict.write_text("local change\n", encoding="utf-8")
     skill.write_text(skill.read_text(encoding="utf-8") + "again\n", encoding="utf-8")
     code, report = run_apply(source, project, home)
-    assert code == 0
+    assert code == 1
     assert conflict.read_text(encoding="utf-8") == "local change\n"
     assert any(item["kind"] == "preserve" for item in report["actions"])
 
@@ -410,7 +420,7 @@ def test_byte_identical_unmarked_file_is_adopted(tmp_path):
     destination.parent.mkdir(parents=True)
     destination.write_bytes(
         deployment._rewrite_skill_references(
-            (source / ".agents/skills/demo/SKILL.md").read_bytes(),
+            (source / "skills/demo/SKILL.md").read_bytes(),
             home / ".agents",
         )
     )
@@ -432,26 +442,42 @@ def test_prune_only_removes_owned_unchanged_files(tmp_path):
     make_source(source)
     run_apply(source, project, home)
     removed = home / ".agents/skills/demo/scripts/helper.txt"
+    removed_codex_rule = home / ".codex/rules/default.rules"
     modified = home / ".agents/docs/templates/example.md"
     modified.write_text("local template\n", encoding="utf-8")
-    (source / ".agents/skills/demo/scripts/helper.txt").unlink()
+    (source / "skills/demo/scripts/helper.txt").unlink()
     (source / "docs/templates/example.md").unlink()
+    (source / "rules/codex/default.rules").unlink()
 
     code, report = run_apply(source, project, home)
 
-    assert code == 0
+    assert code == 1
+    assert report["status"] == "stale"
+    assert "skills/demo/scripts/helper.txt" in report["obsolete_managed"]
+    assert "docs/templates/example.md" in report["obsolete_managed"]
+    assert "rules/codex/default.rules" in report["obsolete_managed"]
     assert removed.exists()
+    assert removed_codex_rule.exists()
     assert modified.exists()
     assert not any(item["kind"] == "remove" for item in report["actions"])
     lock = json.loads((home / ".agents/managed.json").read_text(encoding="utf-8"))
     assert "skills/demo/scripts/helper.txt" in lock["managed_files"]
 
+    check_code, check_report = run_apply(source, project, home, check=True)
+
+    assert check_code == 1
+    assert check_report["status"] == "drift"
+    assert "skills/demo/scripts/helper.txt" in check_report["obsolete_managed"]
+    assert "rules/codex/default.rules" in check_report["obsolete_managed"]
+
     code, report = run_apply(source, project, home, prune=True)
 
-    assert code == 0
+    assert code == 1
     assert not removed.exists()
+    assert not removed_codex_rule.exists()
     assert modified.exists()
     assert any(item["kind"] == "remove" for item in report["actions"])
+    assert report["status"] == "partial"
     assert any(item["kind"] == "preserve" and item["path"] == "docs/templates/example.md" for item in report["actions"])
 
 
@@ -488,7 +514,7 @@ def test_apply_rejects_source_drift_before_writing(tmp_path):
     project.mkdir()
     make_source(source)
     plan = deployment.build_plan(source_root=source, home=home)
-    (source / ".agents/skills/demo/SKILL.md").write_text("changed\n", encoding="utf-8")
+    (source / "skills/demo/SKILL.md").write_text("changed\n", encoding="utf-8")
 
     with pytest.raises(DeploymentError, match="stale deployment plan: source changed"):
         deployment.apply_plan(plan)
@@ -548,7 +574,7 @@ def test_plan_captures_target_precondition_with_action_decision(tmp_path, monkey
     project.mkdir()
     make_source(source)
     run_apply(source, project, home)
-    skill = source / ".agents/skills/demo/SKILL.md"
+    skill = source / "skills/demo/SKILL.md"
     skill.write_text("upstream update\n", encoding="utf-8")
     destination = home / ".agents/skills/demo/SKILL.md"
     original_action = deployment._action_for_current

@@ -1,5 +1,0 @@
-[runtime]
-orca_enabled = true
-
-[policy]
-remote_side_effects = "ask"

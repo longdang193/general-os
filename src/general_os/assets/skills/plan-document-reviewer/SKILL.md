@@ -55,7 +55,7 @@ Skip for tiny, local, reversible tasks with settled behavior and obvious proof.
   plan declares or requires Git-tracked coordination.
 - Inspect named source, tests, configuration, schemas, and scripts needed to verify material claims.
 - Read `references/technical-review-checklist.md` when proposal has substantial software, API, data, analytics, ML, optimization, storage, integration, platform, starter, or publication implications.
-- Search configured MCP memory only when active executor exposes it and proposal resembles a known reusable failure mode; follow the repository memory instructions in `AGENTS.md`.
+- Search configured MCP memory only when active executor exposes it and proposal resembles a known reusable failure mode; follow the active global agent instructions for memory policy and repository `AGENTS.md` for project-specific constraints.
 - Read governance only when ownership or publication boundaries are in scope.
 
 Do not load every reference for every review.

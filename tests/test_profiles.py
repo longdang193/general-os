@@ -126,14 +126,3 @@ def test_specialized_profiles_inherit_native_runtime_defaults(name):
         instructions=profile.instructions,
     )
     assert profile.instructions
-
-
-def test_packaged_profiles_match_canonical_profiles():
-    canonical = Path("agents")
-    packaged = Path("src/general_os/assets/project-kit/agents")
-
-    assert sorted(path.name for path in canonical.glob("*.toml")) == sorted(
-        path.name for path in packaged.glob("*.toml")
-    )
-    for path in canonical.glob("*.toml"):
-        assert path.read_bytes() == (packaged / path.name).read_bytes()

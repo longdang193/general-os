@@ -1,5 +1,0 @@
-name = "high"
-harness = "codex"
-model = "combo-high"
-effort = "high"
-instructions = "Use stronger reasoning, investigation, planning, and verification when they materially improve the result. Use the selected runtime's native capabilities rather than reproducing those mechanisms externally."
